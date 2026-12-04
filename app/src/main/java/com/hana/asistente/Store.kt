@@ -1,0 +1,157 @@
+package com.hana.asistente
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+data class ChatMessage(val role: String, val text: String) // role: "user" o "hana"
+data class Note(val id: Long, val text: String, val createdAt: Long)
+data class Reminder(val id: Long, val text: String, val triggerAt: Long, val done: Boolean)
+
+/** Guarda todo en el almacenamiento privado de la app (nada sale del celular salvo el chat que va a Gemini). */
+object Store {
+    private lateinit var dir: File
+    private lateinit var prefs: SharedPreferences
+
+    fun init(context: Context) {
+        if (::prefs.isInitialized) return
+        val app = context.applicationContext
+        dir = app.filesDir
+        prefs = app.getSharedPreferences("hana_prefs", Context.MODE_PRIVATE)
+    }
+
+    // ---------- Ajustes ----------
+    var apiKey: String
+        get() = prefs.getString("api_key", "") ?: ""
+        set(v) = prefs.edit().putString("api_key", v.trim()).apply()
+
+    var model: String
+        get() = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        set(v) = prefs.edit().putString("model", v.trim().ifEmpty { DEFAULT_MODEL }).apply()
+
+    var userName: String
+        get() = prefs.getString("user_name", "") ?: ""
+        set(v) = prefs.edit().putString("user_name", v.trim()).apply()
+
+    var voiceEnabled: Boolean
+        get() = prefs.getBoolean("voice", true)
+        set(v) = prefs.edit().putBoolean("voice", v).apply()
+
+    var continuous: Boolean
+        get() = prefs.getBoolean("continuous", false)
+        set(v) = prefs.edit().putBoolean("continuous", v).apply()
+
+    const val DEFAULT_MODEL = "gemini-flash-latest"
+
+    @Synchronized
+    private fun newId(): Long {
+        val id = prefs.getLong("next_id", 1L)
+        prefs.edit().putLong("next_id", id + 1).apply()
+        return id
+    }
+
+    // ---------- Archivos JSON ----------
+    @Synchronized
+    private fun readArray(name: String): JSONArray {
+        val f = File(dir, name)
+        if (!f.exists()) return JSONArray()
+        return try { JSONArray(f.readText()) } catch (e: Exception) { JSONArray() }
+    }
+
+    @Synchronized
+    private fun writeArray(name: String, arr: JSONArray) {
+        val tmp = File(dir, "$name.tmp")
+        tmp.writeText(arr.toString())
+        tmp.renameTo(File(dir, name))
+    }
+
+    // ---------- Notas ----------
+    @Synchronized
+    fun notes(): List<Note> {
+        val a = readArray("notes.json")
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Note(o.getLong("id"), o.getString("text"), o.getLong("createdAt"))
+        }
+    }
+
+    @Synchronized
+    private fun saveNotes(list: List<Note>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("id", it.id).put("text", it.text).put("createdAt", it.createdAt)) }
+        writeArray("notes.json", a)
+    }
+
+    @Synchronized
+    fun addNote(text: String): Note {
+        val n = Note(newId(), text.trim(), System.currentTimeMillis())
+        saveNotes(notes() + n)
+        return n
+    }
+
+    @Synchronized
+    fun deleteNote(id: Long): Boolean {
+        val old = notes()
+        val new = old.filterNot { it.id == id }
+        saveNotes(new)
+        return new.size != old.size
+    }
+
+    // ---------- Recordatorios / agenda ----------
+    @Synchronized
+    fun reminders(): List<Reminder> {
+        val a = readArray("reminders.json")
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Reminder(o.getLong("id"), o.getString("text"), o.getLong("triggerAt"), o.optBoolean("done", false))
+        }
+    }
+
+    @Synchronized
+    private fun saveReminders(list: List<Reminder>) {
+        val a = JSONArray()
+        list.forEach {
+            a.put(JSONObject().put("id", it.id).put("text", it.text).put("triggerAt", it.triggerAt).put("done", it.done))
+        }
+        writeArray("reminders.json", a)
+    }
+
+    @Synchronized
+    fun addReminder(text: String, triggerAt: Long): Reminder {
+        val r = Reminder(newId(), text.trim(), triggerAt, false)
+        saveReminders(reminders() + r)
+        return r
+    }
+
+    @Synchronized
+    fun deleteReminder(id: Long): Boolean {
+        val old = reminders()
+        val new = old.filterNot { it.id == id }
+        saveReminders(new)
+        return new.size != old.size
+    }
+
+    @Synchronized
+    fun markDone(id: Long) {
+        saveReminders(reminders().map { if (it.id == id) it.copy(done = true) else it })
+    }
+
+    // ---------- Conversación ----------
+    @Synchronized
+    fun chat(): List<ChatMessage> {
+        val a = readArray("chat.json")
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            ChatMessage(o.getString("role"), o.getString("text"))
+        }
+    }
+
+    @Synchronized
+    fun saveChat(list: List<ChatMessage>) {
+        val a = JSONArray()
+        list.takeLast(80).forEach { a.put(JSONObject().put("role", it.role).put("text", it.text)) }
+        writeArray("chat.json", a)
+    }
+}

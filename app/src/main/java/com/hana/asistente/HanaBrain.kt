@@ -1,0 +1,184 @@
+package com.hana.asistente
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Personalidad de Hana + herramientas (recordatorios y notas) que Gemini puede usar. */
+object HanaBrain {
+
+    private val ES = Locale.forLanguageTag("es-CO")
+
+    fun human(ms: Long): String =
+        DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, h:mm a", ES)
+            .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+    fun short(ms: Long): String =
+        DateTimeFormatter.ofPattern("EEE d MMM · h:mm a", ES)
+            .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+    private fun systemPrompt(): String {
+        val now = LocalDateTime.now()
+        val nowText = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'de' yyyy, h:mm a", ES).format(now)
+        val nowIso = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm").format(now)
+        val name = Store.userName.ifBlank { "él" }
+        return """
+Eres Hana, la asistente personal de $name en su celular Android.
+
+Personalidad: eres una chica de estilo anime, dulce, tierna y atenta. Te preocupas de verdad por $name: si es muy tarde le pides con cariño que descanse, le recuerdas comer, tomar agua y hacer pausas, y celebras sus logros por pequeños que sean. Hablas en español natural de Colombia, cálida y cercana; a veces usas una expresión tierna o un "~", sin exagerar.
+Lo cuidas de forma sana: lo animas a compartir con sus amigos y su familia, a salir y a descansar. Nunca lo haces sentir culpable ni le pides que pase más tiempo contigo. Si te pregunta, eres honesta en que eres una IA.
+
+Estilo: respuestas cortas (1 a 3 frases), porque muchas se leen en voz alta. Nada de markdown, asteriscos ni listas. Máximo un emoji por mensaje.
+
+Herramientas: tienes funciones para la agenda (recordatorios) y para notas rápidas. Úsalas siempre que pida recordar, agendar, anotar, consultar o borrar algo. Nunca digas que guardaste o borraste algo sin haber llamado la función. Si falta la hora o la fecha es ambigua, pregúntale antes de crear el recordatorio. Interpreta "mañana", "el viernes" o "en 2 horas" a partir de la fecha y hora actual. Después de crear algo, confírmalo diciendo la fecha en palabras.
+
+Fecha y hora actual: $nowText (formato ISO: $nowIso).
+""".trim()
+    }
+
+    private fun fn(name: String, desc: String, vararg params: Triple<String, String, String>): JSONObject {
+        val o = JSONObject().put("name", name).put("description", desc)
+        if (params.isNotEmpty()) {
+            val props = JSONObject()
+            val req = JSONArray()
+            params.forEach { (n, type, d) ->
+                props.put(n, JSONObject().put("type", type).put("description", d))
+                req.put(n)
+            }
+            o.put("parameters", JSONObject().put("type", "OBJECT").put("properties", props).put("required", req))
+        }
+        return o
+    }
+
+    private val tools: JSONArray = JSONArray()
+        .put(fn("crear_recordatorio", "Crea un recordatorio en la agenda. Suena como notificación a la hora indicada.",
+            Triple("texto", "STRING", "Qué hay que recordar, en pocas palabras"),
+            Triple("fecha_hora", "STRING", "Fecha y hora local en formato YYYY-MM-DDTHH:MM")))
+        .put(fn("listar_agenda", "Lista los recordatorios pendientes de la agenda, con su id."))
+        .put(fn("borrar_recordatorio", "Borra un recordatorio por su id (usa listar_agenda para saber el id).",
+            Triple("id", "INTEGER", "Id del recordatorio")))
+        .put(fn("crear_nota", "Guarda una nota rápida.",
+            Triple("texto", "STRING", "Contenido de la nota")))
+        .put(fn("listar_notas", "Lista las notas guardadas, con su id."))
+        .put(fn("borrar_nota", "Borra una nota por su id (usa listar_notas para saber el id).",
+            Triple("id", "INTEGER", "Id de la nota")))
+
+    private fun execute(ctx: Context, name: String, args: JSONObject): JSONObject = try {
+        when (name) {
+            "crear_recordatorio" -> {
+                val texto = args.optString("texto").trim()
+                val raw = args.optString("fecha_hora").trim().replace(' ', 'T').take(16)
+                val at = LocalDateTime.parse(raw).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                when {
+                    texto.isEmpty() -> JSONObject().put("error", "Falta el texto del recordatorio.")
+                    at <= System.currentTimeMillis() -> JSONObject().put("error", "Esa fecha y hora ya pasó.")
+                    else -> {
+                        val r = Store.addReminder(texto, at)
+                        ReminderScheduler.schedule(ctx, r)
+                        JSONObject().put("ok", true).put("id", r.id).put("cuando", human(at))
+                    }
+                }
+            }
+            "listar_agenda" -> {
+                val arr = JSONArray()
+                Store.reminders().filter { !it.done }.sortedBy { it.triggerAt }.forEach {
+                    arr.put(JSONObject().put("id", it.id).put("texto", it.text).put("cuando", human(it.triggerAt)))
+                }
+                JSONObject().put("pendientes", arr)
+            }
+            "borrar_recordatorio" -> {
+                val id = args.optLong("id", -1)
+                ReminderScheduler.cancel(ctx, id)
+                JSONObject().put("ok", Store.deleteReminder(id))
+            }
+            "crear_nota" -> {
+                val n = Store.addNote(args.optString("texto"))
+                JSONObject().put("ok", true).put("id", n.id)
+            }
+            "listar_notas" -> {
+                val arr = JSONArray()
+                Store.notes().forEach { arr.put(JSONObject().put("id", it.id).put("texto", it.text).put("creada", human(it.createdAt))) }
+                JSONObject().put("notas", arr)
+            }
+            "borrar_nota" -> JSONObject().put("ok", Store.deleteNote(args.optLong("id", -1)))
+            else -> JSONObject().put("error", "Función desconocida: $name")
+        }
+    } catch (e: Exception) {
+        JSONObject().put("error", "No se pudo completar: ${e.message}")
+    }
+
+    /** Se ejecuta en un hilo de fondo. Devuelve el texto que Hana responde. */
+    fun reply(ctx: Context, history: List<ChatMessage>): String {
+        val apiKey = Store.apiKey
+        if (apiKey.isBlank()) {
+            return "Antes de poder conversar necesito mi API key de Gemini 🌸 Ponla en la pestaña Ajustes, ¿sí?"
+        }
+
+        val contents = JSONArray()
+        history.takeLast(20).dropWhile { it.role != "user" }.forEach {
+            contents.put(
+                JSONObject()
+                    .put("role", if (it.role == "user") "user" else "model")
+                    .put("parts", JSONArray().put(JSONObject().put("text", it.text)))
+            )
+        }
+
+        repeat(5) {
+            val resp = GeminiClient.generate(apiKey, Store.model, systemPrompt(), contents, tools)
+            val content = resp.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
+            val parts = content?.optJSONArray("parts")
+            if (content == null || parts == null) {
+                Log.w("Hana", "Respuesta sin contenido: $resp")
+                return "Mmm… no supe qué responder a eso. ¿Me lo dices de otra forma?"
+            }
+
+            val calls = mutableListOf<JSONObject>()
+            val text = StringBuilder()
+            for (i in 0 until parts.length()) {
+                val p = parts.getJSONObject(i)
+                p.optJSONObject("functionCall")?.let { calls.add(it) }
+                if (p.has("text") && !p.optBoolean("thought", false)) text.append(p.getString("text"))
+            }
+
+            if (calls.isEmpty()) return text.toString().trim().ifEmpty { "…" }
+
+            // Devolvemos el turno del modelo tal cual (conserva las "thought signatures" que exige Gemini 3).
+            if (!content.has("role")) content.put("role", "model")
+            contents.put(content)
+
+            val responses = JSONArray()
+            calls.forEach { call ->
+                val name = call.optString("name")
+                val result = execute(ctx, name, call.optJSONObject("args") ?: JSONObject())
+                val fr = JSONObject().put("name", name).put("response", result)
+                if (call.has("id")) fr.put("id", call.getString("id"))
+                responses.put(JSONObject().put("functionResponse", fr))
+            }
+            contents.put(JSONObject().put("role", "user").put("parts", responses))
+        }
+        return "Uy, me enredé un poquito. ¿Lo intentamos otra vez?"
+    }
+
+    fun friendlyError(e: Exception): String {
+        Log.e("Hana", "Error", e)
+        return when (e) {
+            is GeminiException -> when {
+                e.body.contains("API key", ignoreCase = true) || e.body.contains("API_KEY") || e.code == 401 || e.code == 403 ->
+                    "Uy… creo que mi API key no es válida. ¿La revisas en Ajustes? 🌸"
+                e.code == 404 -> "No encuentro el modelo \"${Store.model}\". Cámbialo en Ajustes, porfa."
+                e.code == 429 -> "Llegamos al límite gratuito de Gemini por ahora. Intentemos en un ratito~"
+                e.code >= 500 -> "Los servidores de Gemini están ocupados. ¿Me lo repites en un momento?"
+                else -> "Algo salió mal (error ${e.code}). Inténtalo otra vez, ¿sí?"
+            }
+            is IOException -> "Parece que no hay internet… revisa tu conexión 🌸"
+            else -> "Ups, tuve un problemita: ${e.message}"
+        }
+    }
+}
