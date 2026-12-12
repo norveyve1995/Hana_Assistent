@@ -29,6 +29,13 @@ data class CharacterPack(
     val images: Map<String, String>,    // expresión -> ruta ("asset:..." o archivo)
     val greetings: List<String> = listOf("Dime...")
 ) {
+    /** Frases offline para bloquear la pantalla ("ana bloqueo", "bloquea la pantalla"...). */
+    val lockPhrases: List<String>
+        get() {
+            val bare = wakePhrases.minByOrNull { it.length } ?: "ana"
+            return listOf("$bare bloqueo", "$bare bloquea la pantalla", "oye $bare bloquea la pantalla", "bloquea la pantalla")
+        }
+
     /** Emociones que el modelo puede usar (todas menos las de animación). */
     val emotions: List<String>
         get() = images.keys.filter { it != Expr.BLINK && it != Expr.TALK && it != Expr.BASE }

@@ -245,7 +245,8 @@ class HanaVoiceService : Service() {
     private fun startVosk(): Boolean {
         stopWake()
         val m = model ?: return false
-        val phrases = (pack ?: Characters.active(this)).wakePhrases
+        val cp = pack ?: Characters.active(this)
+        val phrases = (cp.wakePhrases + cp.lockPhrases).distinct()
         return try {
             val grammar = JSONArray().apply { phrases.forEach { put(it) }; put("[unk]") }.toString()
             val rec = Recognizer(m, 16000.0f, grammar)
@@ -276,13 +277,15 @@ class HanaVoiceService : Service() {
         val result = try { JSONObject(json ?: "{}") } catch (e: Exception) { return }
         val text = result.optString("text").replace("[unk]", " ").trim().replace(Regex("\\s+"), " ")
         if (text.isEmpty()) return
-        val phrases = (pack ?: Characters.active(this)).wakePhrases
-        if (phrases.none { text == it || text.endsWith(" $it") }) return
+        val cp = pack ?: Characters.active(this)
+        fun matches(list: List<String>) = list.any { text == it || text.endsWith(" $it") }
+        val isLock = matches(cp.lockPhrases)
+        if (!isLock && !matches(cp.wakePhrases)) return
         val vector = VoiceId.vectorFrom(result)
         Log.i(TAG, "Palabra de activación: \"$text\" (huella: ${vector != null})")
 
         if (state == State.ENROLL) {
-            onEnrollSample(vector)
+            if (!isLock) onEnrollSample(vector)
             return
         }
 
@@ -303,7 +306,35 @@ class HanaVoiceService : Service() {
                 }
             }
         }
-        onWake()
+        if (isLock) lockScreen() else onWake()
+    }
+
+    // ---------------- Bloquear pantalla por voz ----------------
+    private fun isLockCommand(text: String): Boolean {
+        val t = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "").trim().trimEnd('.', '!')
+        return Regex("\\b(bloquea|bloquear|bloqueame|bloquealo|apaga)\\b.*\\bpantalla\\b").containsMatchIn(t) ||
+            Regex("^(oye\\s+)?(\\p{L}+\\s+)?bloqueo$").matches(t) ||
+            t == "bloquea" || t == "bloquealo"
+    }
+
+    private fun lockScreen() {
+        stopWake()
+        stopAskers()
+        disableHeadsetMic()
+        followUp = false
+        if (Build.VERSION.SDK_INT < 28 || !HanaAccessibility.isEnabled(this)) {
+            speakThen("[triste] Para bloquear la pantalla necesito el permiso de accesibilidad. Actívalo en mis ajustes, ¿sí?")
+            return
+        }
+        stopAllAudio()
+        HanaLive.post { onHide?.invoke(); expression = Expr.BASE; caption = "" }
+        beep()
+        main.postDelayed({
+            if (!HanaAccessibility.lock()) Log.w(TAG, "No se pudo bloquear la pantalla")
+            state = State.IDLE
+            restartWake()
+        }, 450)
     }
 
     private fun stopWake() {
@@ -586,6 +617,10 @@ class HanaVoiceService : Service() {
 
     private fun handleQuestion(text: String) {
         disableHeadsetMic()
+        if (isLockCommand(text)) {
+            lockScreen()
+            return
+        }
         state = State.THINKING
         HanaLive.post { mode = Mode.THINKING; expression = Expr.THINK; caption = "" }
         updateNotification("Pensando…")

@@ -65,6 +65,19 @@
         </activity>
 
         <service
+            android:name=".HanaAccessibility"
+            android:exported="true"
+            android:label="Hana: bloquear pantalla por voz"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/hana_accessibility" />
+        </service>
+
+        <service
             android:name=".HanaVoiceService"
             android:exported="false"
             android:foregroundServiceType="microphone" />

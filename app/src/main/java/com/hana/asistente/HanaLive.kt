@@ -22,6 +22,10 @@ object HanaLive {
     @Volatile
     var appVisible = false
 
+    /** La pantalla del avatar se registra aquí para poder esconderse antes de bloquear el celular. */
+    @Volatile
+    var onHide: (() -> Unit)? = null
+
     private val main = Handler(Looper.getMainLooper())
 
     fun post(block: HanaLive.() -> Unit) {

@@ -451,6 +451,18 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         Hint("En \"Permisos de Xiaomi\" activa \"Mostrar ventanas emergentes mientras se ejecuta en segundo plano\" y \"Mostrar en pantalla de bloqueo\".")
         if (!fullOk) OutlinedButton(onClick = { a.openFullScreenSettings() }) { Text("Permitir notificaciones de pantalla completa") }
 
+        // ---------- Bloquear pantalla ----------
+        SectionTitle("Bloquear pantalla por voz")
+        val lockOk = remember(tick) { a.isLockVoiceOn() }
+        Hint("Di \"Hana, bloqueo\" o \"Bloquea la pantalla\" y Hana bloquea el celular, igual que el botón de encendido (la huella sigue funcionando). Funciona sin internet y no gasta cuota.")
+        if (lockOk) {
+            Text("✓ Activado", color = Color(0xFF2E9E5B), fontWeight = FontWeight.Bold)
+        } else {
+            OutlinedButton(onClick = { a.openAccessibilitySettings() }) { Text("Activar (permiso de accesibilidad)") }
+            Hint("En Accesibilidad busca \"Apps descargadas\" o \"Servicios instalados\" → Hana → actívalo. Si sale \"Ajuste restringido\": ve a Información de la app de Hana → ⋮ (arriba a la derecha) → \"Permitir ajustes restringidos\" y vuelve a intentarlo.")
+            OutlinedButton(onClick = { a.openAppSettings() }) { Text("Abrir información de la app") }
+        }
+
         // ---------- Cerebro ----------
         SectionTitle("Cerebro (Gemini)")
         var key by remember { mutableStateOf(Store.apiKey) }

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Hana</string>
+    <string name="accessibility_desc">Permite que Hana bloquee la pantalla cuando se lo pidas por voz (\"Hana, bloqueo\" o \"Bloquea la pantalla\"). Hana no lee ni controla el contenido de tu pantalla.</string>
 </resources>

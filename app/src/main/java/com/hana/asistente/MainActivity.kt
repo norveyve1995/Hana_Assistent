@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
         Notifier.createChannel(this)
         enableEdgeToEdge()
         applyLockScreenMode()
+        HanaLive.onHide = { hideForLock() }
         setContent { HanaTheme { HanaApp(this) } }
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -62,6 +63,11 @@ class MainActivity : ComponentActivity() {
         try { getSystemService(android.app.NotificationManager::class.java).cancel(HanaVoiceService.WAKE_NOTIF_ID) } catch (e: Exception) { }
         tick++
         wakeUpHana()
+    }
+
+    override fun onDestroy() {
+        if (HanaLive.onHide != null) HanaLive.onHide = null
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -97,6 +103,23 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) { }
         }
         openAppSettings()
+    }
+
+    /** Antes de bloquear: que Hana no se quede encima de la pantalla de bloqueo. */
+    fun hideForLock() {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(false)
+            setTurnScreenOn(false)
+        }
+        moveTaskToBack(true)
+    }
+
+    fun isLockVoiceOn(): Boolean = HanaAccessibility.isEnabled(this)
+
+    fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (e: Exception) { openAppSettings() }
     }
 
     /** Permisos especiales de Xiaomi (ventanas emergentes en segundo plano, pantalla de bloqueo). */
