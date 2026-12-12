@@ -23,6 +23,15 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Descargar modelo de voz en español (Vosk)
+        run: |
+          curl -fsSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip
+          unzip -q model.zip
+          mkdir -p app/src/main/assets
+          rm -rf app/src/main/assets/model-es
+          mv vosk-model-small-es-0.42 app/src/main/assets/model-es
+          echo "vosk-model-small-es-0.42" > app/src/main/assets/model-es/uuid
+
       - name: Compilar
         run: gradle assembleDebug --stacktrace
 

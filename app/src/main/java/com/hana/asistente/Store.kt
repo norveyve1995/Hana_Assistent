@@ -43,6 +43,24 @@ object Store {
         get() = prefs.getBoolean("continuous", false)
         set(v) = prefs.edit().putBoolean("continuous", v).apply()
 
+    /** Escuchar "Oye Hana" todo el tiempo (servicio manos libres). */
+    var wakeWord: Boolean
+        get() = prefs.getBoolean("wake_word", false)
+        set(v) = prefs.edit().putBoolean("wake_word", v).apply()
+
+    /** Mantener activo el micrófono del casco (Bluetooth) mientras espera "Oye Hana". */
+    var helmetMicForWake: Boolean
+        get() = prefs.getBoolean("helmet_wake", false)
+        set(v) = prefs.edit().putBoolean("helmet_wake", v).apply()
+
+    /** Aviso para que la pantalla de chat se refresque cuando el servicio de voz agrega mensajes. */
+    @Volatile
+    var onChatChanged: (() -> Unit)? = null
+
+    fun notifyChat() {
+        onChatChanged?.invoke()
+    }
+
     const val DEFAULT_MODEL = "gemini-flash-latest"
 
     @Synchronized

@@ -16,6 +16,9 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "1.0.$buildNumber"
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     // Llave fija para que cada versión nueva se instale encima de la anterior.
@@ -53,4 +56,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    // Palabra de activación "Oye Hana" sin internet
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
 }

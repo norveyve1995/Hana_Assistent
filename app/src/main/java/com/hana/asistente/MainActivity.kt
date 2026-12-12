@@ -48,16 +48,22 @@ class MainActivity : ComponentActivity() {
     private val notifPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    private var afterMicPermission: (() -> Unit)? = null
+    private val micPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) afterMicPermission?.invoke()
+            else Toast.makeText(this, "Hana necesita el micrófono para el modo manos libres.", Toast.LENGTH_LONG).show()
+            afterMicPermission = null
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
         Notifier.createChannel(this)
         enableEdgeToEdge()
 
-        messages.addAll(Store.chat())
-        if (messages.isEmpty()) {
-            messages.add(ChatMessage("hana", "¡Hola! Soy Hana 🌸 Puedes escribirme o tocar el micrófono para hablarme. Te ayudo con tus recordatorios, tu agenda y tus notas."))
-        }
+        reloadChat()
+        Store.onChatChanged = { runOnUiThread { if (!busy) reloadChat() } }
 
         initTts()
 
@@ -67,17 +73,80 @@ class MainActivity : ComponentActivity() {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        // Si el modo "Oye Hana" estaba activo (por ejemplo, después de reiniciar el celular), lo retomamos.
+        if (Store.wakeWord && hasMic() && !HanaVoiceService.running) {
+            try { HanaVoiceService.start(this, HanaVoiceService.ACTION_START) } catch (e: Exception) { }
+        }
+
         setContent { HanaTheme { HanaApp(this) } }
     }
 
     override fun onResume() {
         super.onResume()
+        if (!busy) reloadChat()
         tick++
     }
 
     override fun onDestroy() {
+        Store.onChatChanged = null
         tts?.shutdown()
         super.onDestroy()
+    }
+
+    private fun reloadChat() {
+        messages.clear()
+        messages.addAll(Store.chat())
+        if (messages.isEmpty()) {
+            messages.add(ChatMessage("hana", "¡Hola! Soy Hana 🌸 Puedes escribirme, tocar el micrófono o activar \"Oye Hana\" en Ajustes para hablarme sin manos."))
+        }
+    }
+
+    // ---------------- Manos libres ----------------
+    private fun hasMic(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun withMic(action: () -> Unit) {
+        if (hasMic()) action() else {
+            afterMicPermission = action
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun setWakeWord(enabled: Boolean) {
+        if (enabled) {
+            withMic {
+                Store.wakeWord = true
+                HanaVoiceService.start(this, HanaVoiceService.ACTION_START)
+                tick++
+            }
+        } else {
+            Store.wakeWord = false
+            if (HanaVoiceService.running) HanaVoiceService.start(this, HanaVoiceService.ACTION_STOP)
+            tick++
+        }
+    }
+
+    fun setHelmetMic(enabled: Boolean) {
+        Store.helmetMicForWake = enabled
+        if (Store.wakeWord && HanaVoiceService.running) HanaVoiceService.start(this, HanaVoiceService.ACTION_START)
+    }
+
+    fun listenHandsFree() {
+        withMic { HanaVoiceService.start(this, HanaVoiceService.ACTION_LISTEN) }
+    }
+
+    fun openAssistantSettings() {
+        val intents = listOf(
+            Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (i in intents) {
+            try {
+                startActivity(i)
+                return
+            } catch (e: Exception) { }
+        }
     }
 
     // ---------------- Voz ----------------
@@ -106,15 +175,16 @@ class MainActivity : ComponentActivity() {
     }
 
     fun speak(text: String, id: String = "reply") {
-        val clean = text
-            .replace(Regex("[\\x{1F000}-\\x{1FFFF}\\x{2600}-\\x{27BF}\\x{FE0F}\\x{200D}]"), "")
-            .replace("~", "")
-            .replace("*", "")
-        tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, id)
+        tts?.speak(HanaBrain.cleanForSpeech(text), TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
     fun listen() {
         tts?.stop()
+        // Si el modo manos libres está activo, él tiene el micrófono: le pedimos que escuche.
+        if (HanaVoiceService.running) {
+            listenHandsFree()
+            return
+        }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")

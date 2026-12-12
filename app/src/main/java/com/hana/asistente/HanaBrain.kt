@@ -24,7 +24,16 @@ object HanaBrain {
         DateTimeFormatter.ofPattern("EEE d MMM · h:mm a", ES)
             .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
-    private fun systemPrompt(): String {
+    /** Quita emojis y símbolos para que la voz no los lea. */
+    fun cleanForSpeech(text: String): String = text
+        .replace(Regex("[\\x{1F000}-\\x{1FFFF}\\x{2600}-\\x{27BF}\\x{FE0F}\\x{200D}]"), "")
+        .replace("~", "")
+        .replace("*", "")
+
+    private fun systemPrompt(handsFree: Boolean): String {
+        val handsFreeNote = if (handsFree) """
+
+Ahora mismo te está hablando por voz en modo manos libres; puede ir manejando su moto con el casco puesto. Responde en una o dos frases cortas y claras, sin emojis, y nunca le pidas que mire o toque la pantalla. Si algo requiere mirar el celular, dile que te lo pregunte cuando esté detenido.""" else ""
         val now = LocalDateTime.now()
         val nowText = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'de' yyyy, h:mm a", ES).format(now)
         val nowIso = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm").format(now)
@@ -39,7 +48,7 @@ Estilo: respuestas cortas (1 a 3 frases), porque muchas se leen en voz alta. Nad
 
 Herramientas: tienes funciones para la agenda (recordatorios) y para notas rápidas. Úsalas siempre que pida recordar, agendar, anotar, consultar o borrar algo. Nunca digas que guardaste o borraste algo sin haber llamado la función. Si falta la hora o la fecha es ambigua, pregúntale antes de crear el recordatorio. Interpreta "mañana", "el viernes" o "en 2 horas" a partir de la fecha y hora actual. Después de crear algo, confírmalo diciendo la fecha en palabras.
 
-Fecha y hora actual: $nowText (formato ISO: $nowIso).
+Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
 """.trim()
     }
 
@@ -115,7 +124,7 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).
     }
 
     /** Se ejecuta en un hilo de fondo. Devuelve el texto que Hana responde. */
-    fun reply(ctx: Context, history: List<ChatMessage>): String {
+    fun reply(ctx: Context, history: List<ChatMessage>, handsFree: Boolean = false): String {
         val apiKey = Store.apiKey
         if (apiKey.isBlank()) {
             return "Antes de poder conversar necesito mi API key de Gemini 🌸 Ponla en la pestaña Ajustes, ¿sí?"
@@ -131,7 +140,7 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).
         }
 
         repeat(5) {
-            val resp = GeminiClient.generate(apiKey, Store.model, systemPrompt(), contents, tools)
+            val resp = GeminiClient.generate(apiKey, Store.model, systemPrompt(handsFree), contents, tools)
             val content = resp.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
             val parts = content?.optJSONArray("parts")
             if (content == null || parts == null) {

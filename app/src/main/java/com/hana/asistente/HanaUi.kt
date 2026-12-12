@@ -287,6 +287,25 @@ fun SettingsScreen(a: MainActivity, modifier: Modifier) {
         OutlinedButton(onClick = { a.speak("¡Hola! Así suena mi voz. ¿Te gusta?", "test") }) { Text("Probar voz") }
 
         Spacer(Modifier.height(20.dp))
+        SectionTitle("Manos libres (moto) 🏍️")
+        val wakeOn = remember(tick) { Store.wakeWord }
+        var helmet by remember { mutableStateOf(Store.helmetMicForWake) }
+        SwitchRow("Escuchar \"Oye Hana\" todo el tiempo", wakeOn) { a.setWakeWord(it) }
+        SwitchRow("Usar el micrófono del casco para \"Oye Hana\"", helmet) {
+            helmet = it; a.setHelmetMic(it)
+        }
+        Text(
+            "Con el micrófono del casco activo todo el tiempo, la música por el intercomunicador se oye como una llamada. Si te molesta, déjalo apagado y usa el botón del casco: Hana usará el micrófono del casco solo cuando te esté escuchando.",
+            color = Gris, fontSize = 13.sp
+        )
+        OutlinedButton(onClick = { a.listenHandsFree() }) { Text("Probar: que Hana me escuche ahora") }
+        Text(
+            "Botón del casco: mantén presionado el botón de asistente de tu intercomunicador. Si el celular pregunta qué app usar, elige Hana y \"Siempre\". También puedes elegir a Hana como asistente digital del celular:",
+            color = Gris, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
+        )
+        OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
+
+        Spacer(Modifier.height(20.dp))
         SectionTitle("Recordatorios")
         if (!canExact) {
             Text("Para que los recordatorios suenen a la hora exacta, permite las alarmas exactas.", color = Gris)
