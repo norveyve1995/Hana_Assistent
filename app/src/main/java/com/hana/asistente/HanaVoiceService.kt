@@ -15,6 +15,9 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.annotation.SuppressLint
 import android.media.AudioTrack
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -122,6 +125,7 @@ class HanaVoiceService : Service() {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
+        ScreenOff.restore(this) // por si algo quedó pendiente
         audio = getSystemService(AudioManager::class.java)
         createChannel()
         tts = TextToSpeech(this) { status ->
@@ -309,6 +313,90 @@ class HanaVoiceService : Service() {
         if (isLock) lockScreen() else onWake()
     }
 
+    // ---------------- Modo Shazam ----------------
+    private fun isListenCommand(text: String): Boolean {
+        val t = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "")
+        return listOf(
+            "(que|cual) (cancion|tema|musica|canciones) (es|suena|esta sonando|estan poniendo|es esta|es esa)",
+            "como se llama (esta|esa|la) (cancion|musica|tema)",
+            "(que|cual) es (esta|esa) (cancion|musica|tema)",
+            "(que|cual) (sonido|ruido) es",
+            "que es (ese|este) (sonido|ruido)",
+            "(reconoce|identifica|escucha) (esta|esa|la|esto|eso|este|ese)",
+            "\\bshazam\\b",
+            "que esta sonando"
+        ).any { Regex(it).containsMatchIn(t) }
+    }
+
+    private fun identifySound(question: String) {
+        state = State.THINKING
+        followUp = false
+        speakThen("[feliz] ¡A ver, déjame escuchar!") {
+            state = State.THINKING
+            HanaLive.post { mode = Mode.LISTENING; info = "Escuchando lo que suena…"; expression = Expr.BASE; caption = "" }
+            updateNotification("Escuchando lo que suena…")
+            scope.launch {
+                val wav = withContext(Dispatchers.IO) { recordWav(8_000) }
+                if (wav == null) {
+                    speakThen("[triste] No pude usar el micrófono para escuchar.")
+                    return@launch
+                }
+                HanaLive.post { mode = Mode.THINKING; expression = Expr.THINK; info = "" }
+                updateNotification("Pensando…")
+                val reply = withContext(Dispatchers.IO) {
+                    try {
+                        HanaBrain.identifySound(applicationContext, wav)
+                    } catch (e: Exception) {
+                        "[triste] " + HanaBrain.friendlyError(e)
+                    }
+                }
+                val (_, clean) = HanaBrain.parseEmotion(reply)
+                Store.saveChat(Store.chat() + ChatMessage("user", question) + ChatMessage("hana", clean))
+                followUp = Store.continuous
+                speakThen(reply)
+            }
+        }
+    }
+
+    /** Graba unos segundos con el micrófono del celular (el ambiente, no el del casco) y devuelve un WAV. */
+    @SuppressLint("MissingPermission")
+    private fun recordWav(ms: Int): ByteArray? {
+        val rate = 16_000
+        val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = try {
+            AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, rate))
+        } catch (e: Exception) { return null }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return null }
+        val total = rate * 2 * ms / 1000
+        val pcm = ByteArray(total)
+        var off = 0
+        try {
+            rec.startRecording()
+            while (off < total) {
+                val n = rec.read(pcm, off, minOf(4096, total - off))
+                if (n <= 0) break
+                off += n
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Grabación falló", e)
+        } finally {
+            try { rec.stop() } catch (e: Exception) { }
+            rec.release()
+        }
+        if (off < rate) return null
+        return wavHeader(off, rate) + pcm.copyOf(off)
+    }
+
+    private fun wavHeader(dataLen: Int, rate: Int): ByteArray {
+        val b = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()); b.putInt(36 + dataLen); b.put("WAVE".toByteArray())
+        b.put("fmt ".toByteArray()); b.putInt(16); b.putShort(1); b.putShort(1)
+        b.putInt(rate); b.putInt(rate * 2); b.putShort(2); b.putShort(16)
+        b.put("data".toByteArray()); b.putInt(dataLen)
+        return b.array()
+    }
+
     // ---------------- Bloquear pantalla por voz ----------------
     private fun isLockCommand(text: String): Boolean {
         val t = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
@@ -323,15 +411,26 @@ class HanaVoiceService : Service() {
         stopAskers()
         disableHeadsetMic()
         followUp = false
-        if (!HanaAdmin.isEnabled(this)) {
-            speakThen("[triste] Para bloquear la pantalla necesito que me des el permiso de bloqueo en mis ajustes, ¿sí?")
+        val useAdmin = Store.lockMethod == "admin" && HanaAdmin.isEnabled(this)
+        if (!useAdmin && !ScreenOff.canWrite(this)) {
+            speakThen(
+                if (Store.lockMethod == "admin") "[triste] Para bloquear la pantalla necesito que me des el permiso de bloqueo en mis ajustes, ¿sí?"
+                else "[triste] Para apagar la pantalla necesito el permiso \"Modificar ajustes del sistema\". Actívalo en mis ajustes, ¿sí?"
+            )
             return
         }
         stopAllAudio()
         HanaLive.post { onHide?.invoke(); expression = Expr.BASE; caption = "" }
         beep()
         main.postDelayed({
-            if (!HanaAdmin.lock(this)) Log.w(TAG, "No se pudo bloquear la pantalla")
+            if (useAdmin) {
+                if (!HanaAdmin.lock(this)) Log.w(TAG, "No se pudo bloquear la pantalla")
+            } else if (ScreenOff.turnOff(this)) {
+                try {
+                    startActivity(Intent(this, BlackoutActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) { Log.w(TAG, "Sin cortina negra", e) }
+                main.postDelayed({ ScreenOff.restore(this) }, 30_000)
+            }
             state = State.IDLE
             restartWake()
         }, 450)
@@ -619,6 +718,10 @@ class HanaVoiceService : Service() {
         disableHeadsetMic()
         if (isLockCommand(text)) {
             lockScreen()
+            return
+        }
+        if (isListenCommand(text)) {
+            identifySound(text)
             return
         }
         state = State.THINKING

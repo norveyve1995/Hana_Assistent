@@ -27,7 +27,8 @@ data class CharacterPack(
     val personality: String,            // vacío = personalidad por defecto
     val pitch: Float,
     val images: Map<String, String>,    // expresión -> ruta ("asset:..." o archivo)
-    val greetings: List<String> = listOf("Dime...")
+    val greetings: List<String> = listOf("Dime..."),
+    val animation: String? = null       // zonas de cola/orejas (JSON "animacion" de personaje.json)
 ) {
     /** Frases offline para bloquear la pantalla ("ana bloqueo", "bloquea la pantalla"...). */
     val lockPhrases: List<String>
@@ -116,6 +117,7 @@ object Characters {
             personality = json?.optString("personalidad").orEmpty(),
             pitch = (json?.optDouble("tono_voz", 1.3) ?: 1.3).toFloat(),
             images = images,
+            animation = json?.optJSONObject("animacion")?.toString(),
             greetings = json?.optJSONArray("saludos")?.toList()?.takeIf { it.isNotEmpty() }
                 ?: listOf("Dime...", "¿Sí? Dime...", "Dime, te escucho...")
         )

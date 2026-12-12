@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         applyLockScreenMode()
         HanaLive.onHide = { hideForLock() }
+        ScreenOff.restore(this)
         setContent { HanaTheme { HanaApp(this) } }
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -120,6 +121,12 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(HanaAdmin.requestIntent(this))
         } catch (e: Exception) { openAppSettings() }
+    }
+
+    fun canTurnScreenOff(): Boolean = ScreenOff.canWrite(this)
+
+    fun openWriteSettings() {
+        try { startActivity(ScreenOff.permissionIntent(this)) } catch (e: Exception) { openAppSettings() }
     }
 
     fun disableLockPermission() {

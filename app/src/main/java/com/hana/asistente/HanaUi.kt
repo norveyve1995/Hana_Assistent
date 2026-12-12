@@ -41,6 +41,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,7 +102,7 @@ fun HanaApp(a: MainActivity) {
 
 // ======================= Avatar =======================
 
-private class LoadedPack(val images: Map<String, ImageBitmap>, val background: Color)
+private class LoadedPack(val images: Map<String, android.graphics.Bitmap>, val background: Color, val mesh: AvatarMesh?)
 
 @Composable
 fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
@@ -109,13 +112,15 @@ fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
     val loaded by produceState<LoadedPack?>(null, pack.id, version) {
         value = withContext(Dispatchers.IO) {
             var bg = Fondo
-            val map = LinkedHashMap<String, ImageBitmap>()
+            val map = LinkedHashMap<String, android.graphics.Bitmap>()
             for ((key, path) in pack.images) {
                 val bmp = Characters.loadBitmap(ctx, path) ?: continue
                 if (key == Expr.BASE) bg = Color(bmp.getPixel(4, 4))
-                map[key] = bmp.asImageBitmap()
+                map[key] = bmp
             }
-            LoadedPack(map, bg)
+            val first = map[Expr.BASE] ?: map.values.firstOrNull()
+            val mesh = first?.let { AvatarMesh(pack.animation, it.width, it.height) }
+            LoadedPack(map, bg, mesh)
         }
     }
 
@@ -159,10 +164,9 @@ fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
             .background(loaded?.background ?: Fondo)
     ) {
         if (img != null) {
-            Image(
+            AnimatedAvatar(
                 bitmap = img,
-                contentDescription = pack.name,
-                contentScale = ContentScale.Fit,
+                mesh = loaded?.mesh,
                 modifier = Modifier
                     .fillMaxSize()
                     .safeDrawingPadding()
@@ -454,18 +458,48 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         // ---------- Bloquear pantalla ----------
         SectionTitle("Bloquear pantalla por voz")
         val lockOk = remember(tick) { a.isLockVoiceOn() }
-        Hint("Di \"Hana, bloqueo\" o \"Bloquea la pantalla\" y Hana bloquea el celular. Funciona sin internet y no gasta cuota.")
-        if (lockOk) {
-            Text("✓ Activado", color = Color(0xFF2E9E5B), fontWeight = FontWeight.Bold)
-            Hint("Para desinstalar Hana algún día, primero desactiva este permiso:")
-            TextButton(onClick = { a.disableLockPermission() }) { Text("Quitar permiso de bloqueo", color = Gris) }
+        Hint("Di \"Hana, bloqueo\" o \"Bloquea la pantalla\". Funciona sin internet y no gasta cuota.")
+        var lockMethod by remember { mutableStateOf(Store.lockMethod) }
+        val writeOk = remember(tick) { a.canTurnScreenOff() }
+        Row(Modifier.fillMaxWidth().clickable { lockMethod = "pantalla"; Store.lockMethod = "pantalla" }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = lockMethod == "pantalla", onClick = { lockMethod = "pantalla"; Store.lockMethod = "pantalla" })
+            Column(Modifier.weight(1f)) {
+                Text("Apagar la pantalla (recomendado)", color = Tinta)
+                Text("La huella sigue funcionando. Se oscurece al instante y se apaga en unos segundos.", fontSize = 12.sp, color = Gris)
+            }
+        }
+        Row(Modifier.fillMaxWidth().clickable { lockMethod = "admin"; Store.lockMethod = "admin" }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = lockMethod == "admin", onClick = { lockMethod = "admin"; Store.lockMethod = "admin" })
+            Column(Modifier.weight(1f)) {
+                Text("Bloqueo inmediato", color = Tinta)
+                Text("Android pedirá el PIN en vez de la huella al desbloquear.", fontSize = 12.sp, color = Gris)
+            }
+        }
+        if (lockMethod == "pantalla") {
+            if (writeOk) Text("✓ Permiso listo", color = Color(0xFF2E9E5B), fontWeight = FontWeight.Bold)
+            else {
+                OutlinedButton(onClick = { a.openWriteSettings() }) { Text("Dar permiso \"Modificar ajustes del sistema\"") }
+                Hint("Se usa solo para bajar un instante el tiempo de espera de la pantalla y devolverlo apenas se apaga.")
+            }
+            if (lockOk) {
+                Hint("Ya no necesitas el permiso de administrador. Quítalo (también lo necesitarías quitar para desinstalar Hana):")
+                TextButton(onClick = { a.disableLockPermission() }) { Text("Quitar permiso de administrador", color = Gris) }
+            }
         } else {
-            OutlinedButton(onClick = { a.enableLockPermission() }) { Text("Activar bloqueo por voz") }
-            Hint("Android te mostrará \"Activar app de administración del dispositivo\": toca Activar. Hana solo pide el poder de bloquear la pantalla, nada más.")
+            if (lockOk) {
+                Text("✓ Activado", color = Color(0xFF2E9E5B), fontWeight = FontWeight.Bold)
+                TextButton(onClick = { a.disableLockPermission() }) { Text("Quitar permiso de administrador", color = Gris) }
+            } else {
+                OutlinedButton(onClick = { a.enableLockPermission() }) { Text("Activar bloqueo inmediato") }
+            }
         }
 
         // ---------- Cerebro ----------
         SectionTitle("Cerebro (Gemini)")
+        var limit by remember { mutableFloatStateOf(Store.thinkLimitSec) }
+        Text("Tiempo máximo para pensar: %.0f s".format(limit), color = Tinta, fontSize = 14.sp)
+        Slider(value = limit, onValueChange = { limit = it }, onValueChangeFinished = { Store.thinkLimitSec = limit }, valueRange = 5f..10f, steps = 4)
+        Hint("Si se pasa del tiempo, Hana te avisa en vez de quedarse pensando. Para respuestas aún más rápidas, usa el modelo \"gemini-flash-lite-latest\".")
         var key by remember { mutableStateOf(Store.apiKey) }
         var model by remember { mutableStateOf(Store.model) }
         var name by remember { mutableStateOf(Store.userName) }
@@ -499,5 +533,41 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         OutlinedButton(onClick = { a.openAppSettings() }) { Text("Abrir ajustes de la app") }
         TextButton(onClick = { a.clearHistory() }) { Text("Borrar historial de conversación", color = Gris) }
         Spacer(Modifier.height(32.dp))
+    }
+}
+
+
+/** Dibuja al personaje con la malla animada (cola, orejas, respiración). */
+@Composable
+fun AnimatedAvatar(bitmap: android.graphics.Bitmap, mesh: AvatarMesh?, modifier: Modifier) {
+    var time by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(mesh) {
+        if (mesh == null) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now -> time = (now - start) / 1_000_000_000f }
+        }
+    }
+    val paint = remember { android.graphics.Paint().apply { isFilterBitmap = true; isAntiAlias = true } }
+    androidx.compose.foundation.Canvas(modifier) {
+        val t = time
+        val bw = bitmap.width.toFloat()
+        val bh = bitmap.height.toFloat()
+        val scale = minOf(size.width / bw, size.height / bh)
+        val ox = (size.width - bw * scale) / 2f
+        val oy = (size.height - bh * scale) / 2f
+        drawIntoCanvas { c ->
+            val nc = c.nativeCanvas
+            nc.save()
+            nc.translate(ox, oy)
+            nc.scale(scale, scale)
+            if (mesh != null && mesh.verts.isNotEmpty()) {
+                val v = mesh.update(t)
+                nc.drawBitmapMesh(bitmap, mesh.meshW, mesh.meshH, v, 0, null, 0, paint)
+            } else {
+                nc.drawBitmap(bitmap, 0f, 0f, paint)
+            }
+            nc.restore()
+        }
     }
 }

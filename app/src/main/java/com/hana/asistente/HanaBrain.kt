@@ -146,8 +146,10 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
             return "[normal] Antes de poder conversar necesito mi API key de Gemini. Ponla en Ajustes, ¿sí?"
         }
 
+        val started = System.currentTimeMillis()
+        val deadline = (Store.thinkLimitSec * 1000).toLong()
         val contents = JSONArray()
-        history.takeLast(20).dropWhile { it.role != "user" }.forEach {
+        history.takeLast(12).dropWhile { it.role != "user" }.forEach {
             contents.put(
                 JSONObject()
                     .put("role", if (it.role == "user") "user" else "model")
@@ -156,7 +158,9 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
         }
 
         repeat(5) {
-            val resp = GeminiClient.generate(apiKey, Store.model, systemPrompt(ctx, handsFree), contents, tools)
+            val left = deadline - (System.currentTimeMillis() - started)
+            if (left < 800) throw java.net.SocketTimeoutException("límite de tiempo")
+            val resp = GeminiClient.generate(apiKey, Store.model, systemPrompt(ctx, handsFree), contents, tools, left.toInt())
             val content = resp.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
             val parts = content?.optJSONArray("parts")
             if (content == null || parts == null) {
@@ -191,6 +195,35 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
         return "Uy, me enredé un poquito. ¿Lo intentamos otra vez?"
     }
 
+    /** "Modo Shazam": Gemini escucha una grabación corta y dice qué canción o qué sonido es. */
+    fun identifySound(ctx: Context, wav: ByteArray): String {
+        val apiKey = Store.apiKey
+        if (apiKey.isBlank()) return "[normal] Para escuchar necesito mi API key de Gemini. Ponla en Ajustes, ¿sí?"
+        val prompt = """
+Te acabo de mostrar el sonido que está sonando ahora cerca de mí, grabado con el micrófono del celular.
+- Si es música: dime el nombre de la canción y el artista solo si lo reconoces con seguridad. Si no estás segura, dilo con honestidad y describe el género, el ritmo, los instrumentos o el idioma de la letra.
+- Si no es música: dime qué sonido es (por ejemplo: perro ladrando, sirena, lluvia, tráfico, gente hablando) y, si hay voces, de qué parecen hablar.
+Responde como tú, en una o dos frases cortas, empezando con tu etiqueta de emoción.
+""".trim()
+        val parts = JSONArray()
+            .put(JSONObject().put("inlineData", JSONObject()
+                .put("mimeType", "audio/wav")
+                .put("data", android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP))))
+            .put(JSONObject().put("text", prompt))
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(ctx, true)))))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+        val timeout = maxOf((Store.thinkLimitSec * 1000).toInt(), 12_000)
+        val resp = GeminiClient.postFast(apiKey, Store.model, body, timeout)
+        val out = resp.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+        val text = StringBuilder()
+        if (out != null) for (i in 0 until out.length()) {
+            val p = out.getJSONObject(i)
+            if (p.has("text") && !p.optBoolean("thought", false)) text.append(p.getString("text"))
+        }
+        return text.toString().trim().ifEmpty { "[triste] Mmm… no logré reconocer qué está sonando." }
+    }
+
     fun friendlyError(e: Exception): String {
         Log.e("Hana", "Error", e)
         return when (e) {
@@ -202,6 +235,7 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
                 e.code >= 500 -> "Los servidores de Gemini están ocupados. ¿Me lo repites en un momento?"
                 else -> "Algo salió mal (error ${e.code}). Inténtalo otra vez, ¿sí?"
             }
+            is java.net.SocketTimeoutException -> "Uy, me demoré mucho pensando… ¿me lo preguntas otra vez?"
             is IOException -> "Parece que no hay internet… revisa tu conexión 🌸"
             else -> "Ups, tuve un problemita: ${e.message}"
         }

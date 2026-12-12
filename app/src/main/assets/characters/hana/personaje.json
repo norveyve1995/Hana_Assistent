@@ -11,5 +11,50 @@
     "hola ana",
     "ana"
   ],
-  "tono_voz": 1.3
+  "tono_voz": 1.3,
+  "animacion": {
+    "ancho": 864,
+    "alto": 1152,
+    "respirar": true,
+    "cola": {
+      "base": [
+        600,
+        610
+      ],
+      "largo": 280,
+      "angulo": 10,
+      "periodo": 2.6,
+      "corte_y": 530,
+      "borde_arriba": [
+        604,
+        624
+      ],
+      "borde_abajo": [
+        586,
+        604
+      ],
+      "fin_y": [
+        620,
+        660
+      ]
+    },
+    "orejas": [
+      {
+        "base": [
+          372,
+          108
+        ],
+        "radio": 62,
+        "lado": -1
+      },
+      {
+        "base": [
+          495,
+          108
+        ],
+        "radio": 62,
+        "lado": 1
+      }
+    ]
+  }
 }

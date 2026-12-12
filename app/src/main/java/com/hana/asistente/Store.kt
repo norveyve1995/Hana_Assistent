@@ -44,6 +44,26 @@ object Store {
         get() = prefs.getBoolean("continuous2", true)
         set(v) = prefs.edit().putBoolean("continuous2", v).apply()
 
+    /** Segundos máximos que Hana puede tardar pensando una respuesta. */
+    var thinkLimitSec: Float
+        get() = prefs.getFloat("think_limit", 8f)
+        set(v) = prefs.edit().putFloat("think_limit", v).apply()
+
+    /** El modelo elegido no acepta "thinkingConfig" (se detecta solo). */
+    var noThinkingConfig: Boolean
+        get() = prefs.getBoolean("no_thinking_cfg_" + model, false)
+        set(v) = prefs.edit().putBoolean("no_thinking_cfg_" + model, v).apply()
+
+    /** Cómo bloquear la pantalla: "pantalla" (apaga la pantalla, la huella funciona) o "admin" (inmediato, pide PIN). */
+    var lockMethod: String
+        get() = prefs.getString("lock_method", "pantalla") ?: "pantalla"
+        set(v) = prefs.edit().putString("lock_method", v).apply()
+
+    /** Tiempo de espera de pantalla original, guardado mientras Hana apaga la pantalla (-1 = nada pendiente). */
+    var savedScreenTimeout: Int
+        get() = prefs.getInt("saved_timeout", -1)
+        set(v) = prefs.edit().putInt("saved_timeout", v).apply()
+
     var characterId: String
         get() = prefs.getString("character", "hana") ?: "hana"
         set(v) = prefs.edit().putString("character", v).apply()

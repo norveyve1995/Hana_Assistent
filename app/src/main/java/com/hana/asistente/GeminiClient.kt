@@ -15,22 +15,40 @@ object GeminiClient {
         model: String,
         systemPrompt: String,
         contents: JSONArray,
-        functionDeclarations: JSONArray
+        functionDeclarations: JSONArray,
+        timeoutMs: Int = 60_000
     ): JSONObject {
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
             .put("contents", contents)
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", functionDeclarations)))
-        return post(apiKey, model, body)
+        return postFast(apiKey, model, body, timeoutMs)
     }
 
-    fun post(apiKey: String, model: String, body: JSONObject): JSONObject {
+    /** Pide a Gemini pensar poco (respuestas rápidas). Si el modelo no lo acepta, reintenta sin esa opción. */
+    fun postFast(apiKey: String, model: String, body: JSONObject, timeoutMs: Int): JSONObject {
+        if (!Store.noThinkingConfig) {
+            val gc = body.optJSONObject("generationConfig") ?: JSONObject()
+            gc.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
+            body.put("generationConfig", gc)
+            try {
+                return post(apiKey, model, body, timeoutMs)
+            } catch (e: GeminiException) {
+                if (e.code != 400 || !e.body.contains("thinking", ignoreCase = true)) throw e
+                Store.noThinkingConfig = true
+                gc.remove("thinkingConfig")
+            }
+        }
+        return post(apiKey, model, body, timeoutMs)
+    }
+
+    fun post(apiKey: String, model: String, body: JSONObject, timeoutMs: Int = 60_000): JSONObject {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val conn = url.openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
-            conn.connectTimeout = 20_000
-            conn.readTimeout = 60_000
+            conn.connectTimeout = minOf(8_000, timeoutMs)
+            conn.readTimeout = timeoutMs
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.setRequestProperty("x-goog-api-key", apiKey)
