@@ -454,13 +454,14 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         // ---------- Bloquear pantalla ----------
         SectionTitle("Bloquear pantalla por voz")
         val lockOk = remember(tick) { a.isLockVoiceOn() }
-        Hint("Di \"Hana, bloqueo\" o \"Bloquea la pantalla\" y Hana bloquea el celular, igual que el botón de encendido (la huella sigue funcionando). Funciona sin internet y no gasta cuota.")
+        Hint("Di \"Hana, bloqueo\" o \"Bloquea la pantalla\" y Hana bloquea el celular. Funciona sin internet y no gasta cuota.")
         if (lockOk) {
             Text("✓ Activado", color = Color(0xFF2E9E5B), fontWeight = FontWeight.Bold)
+            Hint("Para desinstalar Hana algún día, primero desactiva este permiso:")
+            TextButton(onClick = { a.disableLockPermission() }) { Text("Quitar permiso de bloqueo", color = Gris) }
         } else {
-            OutlinedButton(onClick = { a.openAccessibilitySettings() }) { Text("Activar (permiso de accesibilidad)") }
-            Hint("En Accesibilidad busca \"Apps descargadas\" o \"Servicios instalados\" → Hana → actívalo. Si sale \"Ajuste restringido\": ve a Información de la app de Hana → ⋮ (arriba a la derecha) → \"Permitir ajustes restringidos\" y vuelve a intentarlo.")
-            OutlinedButton(onClick = { a.openAppSettings() }) { Text("Abrir información de la app") }
+            OutlinedButton(onClick = { a.enableLockPermission() }) { Text("Activar bloqueo por voz") }
+            Hint("Android te mostrará \"Activar app de administración del dispositivo\": toca Activar. Hana solo pide el poder de bloquear la pantalla, nada más.")
         }
 
         // ---------- Cerebro ----------

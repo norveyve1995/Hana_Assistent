@@ -323,15 +323,15 @@ class HanaVoiceService : Service() {
         stopAskers()
         disableHeadsetMic()
         followUp = false
-        if (Build.VERSION.SDK_INT < 28 || !HanaAccessibility.isEnabled(this)) {
-            speakThen("[triste] Para bloquear la pantalla necesito el permiso de accesibilidad. Actívalo en mis ajustes, ¿sí?")
+        if (!HanaAdmin.isEnabled(this)) {
+            speakThen("[triste] Para bloquear la pantalla necesito que me des el permiso de bloqueo en mis ajustes, ¿sí?")
             return
         }
         stopAllAudio()
         HanaLive.post { onHide?.invoke(); expression = Expr.BASE; caption = "" }
         beep()
         main.postDelayed({
-            if (!HanaAccessibility.lock()) Log.w(TAG, "No se pudo bloquear la pantalla")
+            if (!HanaAdmin.lock(this)) Log.w(TAG, "No se pudo bloquear la pantalla")
             state = State.IDLE
             restartWake()
         }, 450)

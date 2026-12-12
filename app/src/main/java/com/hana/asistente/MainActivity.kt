@@ -114,12 +114,17 @@ class MainActivity : ComponentActivity() {
         moveTaskToBack(true)
     }
 
-    fun isLockVoiceOn(): Boolean = HanaAccessibility.isEnabled(this)
+    fun isLockVoiceOn(): Boolean = HanaAdmin.isEnabled(this)
 
-    fun openAccessibilitySettings() {
+    fun enableLockPermission() {
         try {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            startActivity(HanaAdmin.requestIntent(this))
         } catch (e: Exception) { openAppSettings() }
+    }
+
+    fun disableLockPermission() {
+        HanaAdmin.disable(this)
+        tick++
     }
 
     /** Permisos especiales de Xiaomi (ventanas emergentes en segundo plano, pantalla de bloqueo). */

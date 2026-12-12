@@ -64,18 +64,19 @@
             </intent-filter>
         </activity>
 
-        <service
-            android:name=".HanaAccessibility"
+        <!-- Solo para bloquear la pantalla por voz -->
+        <receiver
+            android:name=".HanaAdmin"
             android:exported="true"
-            android:label="Hana: bloquear pantalla por voz"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
+            android:label="Hana: bloquear pantalla"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/hana_accessibility" />
-        </service>
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".HanaVoiceService"
