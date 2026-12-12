@@ -18,6 +18,10 @@ object HanaLive {
     var characterVersion by mutableStateOf(0) // sube cuando cambia el personaje o se importa uno
     var voiceVersion by mutableStateOf(0)     // sube cuando cambia la huella de voz o el último puntaje
 
+    /** La pantalla de Hana está visible (no es estado de Compose). */
+    @Volatile
+    var appVisible = false
+
     private val main = Handler(Looper.getMainLooper())
 
     fun post(block: HanaLive.() -> Unit) {

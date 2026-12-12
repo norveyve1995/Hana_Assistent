@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.KeyguardManager
+import android.os.PowerManager
+import java.io.File
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -60,6 +63,8 @@ class HanaVoiceService : Service() {
         const val EXTRA_TEXT = "text"
         const val EXTRA_VOICE = "voice"
         private const val NOTIF_ID = 4242
+        const val WAKE_NOTIF_ID = 4343
+        private const val WAKE_CHANNEL = "hana_llamada"
         private const val CHANNEL = "hana_escucha"
         private const val TAG = "HanaVoz"
         private const val ENROLL_SAMPLES = 5
@@ -167,7 +172,7 @@ class HanaVoiceService : Service() {
                 HanaLive.post { mode = Mode.OFF }
                 stopSelf()
             }
-            ACTION_LISTEN -> if (model == null && Store.wakeWord) { pendingListen = true; ensureModels() } else askNow()
+            ACTION_LISTEN -> if (model == null && Store.wakeWord) { pendingListen = true; ensureModels() } else onWake()
             ACTION_ENROLL -> startEnroll()
             ACTION_SAY -> intent.getStringExtra(EXTRA_TEXT)?.let { stopWake(); stopAskers(); stopAllAudio(); speakThen(it, voiceOverride = intent.getStringExtra(EXTRA_VOICE)) }
             else -> if (state == State.IDLE || state == State.WAKE) restartWake()
@@ -199,7 +204,7 @@ class HanaVoiceService : Service() {
                     model = m
                     when {
                         state == State.ENROLL -> startVosk()
-                        pendingListen -> { pendingListen = false; askNow() }
+                        pendingListen -> { pendingListen = false; onWake() }
                         else -> restartWake()
                     }
                 },
@@ -298,7 +303,7 @@ class HanaVoiceService : Service() {
                 }
             }
         }
-        askNow()
+        onWake()
     }
 
     private fun stopWake() {
@@ -355,7 +360,55 @@ class HanaVoiceService : Service() {
     }
 
     // ---------------- Escuchar la pregunta ----------------
-    private fun askNow() {
+    /** La llamaron: se asoma, dice "Dime..." y luego escucha. */
+    private fun onWake() {
+        if (state == State.ASKING || state == State.THINKING || state == State.ENROLL) return
+        stopWake()
+        stopAskers()
+        stopAllAudio()
+        bringAppToFront()
+        val p = pack ?: Characters.active(this)
+        val greeting = p.greetings.random()
+        speakThen("[feliz] $greeting", cacheAudio = true) { askNow(withBeep = false) }
+    }
+
+    private fun bringAppToFront() {
+        if (!Store.popUpOnWake || HanaLive.appVisible) return
+        val i = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("from_wake", true)
+        try { startActivity(i) } catch (e: Exception) { Log.w(TAG, "No pude abrir la app", e) }
+
+        // Con la pantalla bloqueada o apagada, Android solo deja aparecer con una notificación de pantalla completa.
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        val screenOff = getSystemService(PowerManager::class.java)?.isInteractive == false
+        if (Store.showOnLock && (locked || screenOff)) {
+            try {
+                val nm = getSystemService(NotificationManager::class.java)
+                nm.createNotificationChannel(
+                    NotificationChannel(WAKE_CHANNEL, "Hana te contesta", NotificationManager.IMPORTANCE_HIGH).apply {
+                        setSound(null, null); enableVibration(false)
+                    }
+                )
+                val pi = PendingIntent.getActivity(this, 20, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                val n = NotificationCompat.Builder(this, WAKE_CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setContentTitle(p().name)
+                    .setContentText("Dime...")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_CALL)
+                    .setFullScreenIntent(pi, true)
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(20_000)
+                    .build()
+                nm.notify(WAKE_NOTIF_ID, n)
+            } catch (e: Exception) { Log.w(TAG, "Notificación de pantalla completa falló", e) }
+        }
+    }
+
+    private fun p(): CharacterPack = pack ?: Characters.active(this)
+
+    private fun askNow(withBeep: Boolean = true) {
         if (state == State.ASKING || state == State.THINKING || state == State.ENROLL) return
         stopWake()
         stopAllAudio()
@@ -365,7 +418,7 @@ class HanaVoiceService : Service() {
         state = State.ASKING
         HanaLive.post { mode = Mode.LISTENING; talking = false; info = "" }
         updateNotification("Te escucho…")
-        beep()
+        if (withBeep) beep()
         val usedHeadset = enableHeadsetMic()
         // Orden de reconocedores: primero el que funcionó la última vez.
         askCandidates = (listOf(Store.recognizerMode) + listOf("google", "default", "ondevice", "vosk"))
@@ -555,7 +608,7 @@ class HanaVoiceService : Service() {
 
     // ---------------- Hablar ----------------
     /** Habla un texto (puede traer etiqueta de emoción) y luego ejecuta [then] o vuelve a escuchar. */
-    private fun speakThen(raw: String, voiceOverride: String? = null, then: (() -> Unit)? = null) {
+    private fun speakThen(raw: String, voiceOverride: String? = null, cacheAudio: Boolean = false, then: (() -> Unit)? = null) {
         val (emo, text) = HanaBrain.parseEmotion(raw)
         val clean = text.replace(Regex("\\[[\\p{L}_]+]"), "").trim()
         val p = pack ?: Characters.active(this)
@@ -580,7 +633,8 @@ class HanaVoiceService : Service() {
             scope.launch {
                 val audio = withContext(Dispatchers.IO) {
                     try {
-                        GeminiTts.synth(Store.apiKey, Store.ttsModel, option, spokenText)
+                        if (cacheAudio) cachedTts(option, spokenText)
+                        else GeminiTts.synth(Store.apiKey, Store.ttsModel, option, spokenText)
                     } catch (e: Exception) {
                         Log.w(TAG, "Voz de Gemini falló, uso la del celular", e)
                         val why = if (e is GeminiException) "error ${e.code}" else (e.message ?: "error")
@@ -594,6 +648,26 @@ class HanaVoiceService : Service() {
         } else {
             deviceSpeak(clean, if (option.isGemini) Voices.byId("latina") else option, p)
         }
+    }
+
+    /** Guarda en caché frases cortas (como "Dime...") para que suenen al instante con la voz de Gemini. */
+    private fun cachedTts(option: VoiceOption, text: String): GeminiTts.Audio {
+        val f = File(cacheDir, "voz_${option.id}_${Store.ttsModel.hashCode()}_${text.hashCode()}.pcm")
+        if (f.exists() && f.length() > 1004) {
+            val bytes = f.readBytes()
+            val rate = (bytes[0].toInt() and 0xff) or ((bytes[1].toInt() and 0xff) shl 8) or
+                ((bytes[2].toInt() and 0xff) shl 16) or ((bytes[3].toInt() and 0xff) shl 24)
+            return GeminiTts.Audio(bytes.copyOfRange(4, bytes.size), rate)
+        }
+        val audio = GeminiTts.synth(Store.apiKey, Store.ttsModel, option, text)
+        try {
+            f.outputStream().use { out ->
+                val r = audio.sampleRate
+                out.write(byteArrayOf((r and 0xff).toByte(), ((r shr 8) and 0xff).toByte(), ((r shr 16) and 0xff).toByte(), ((r shr 24) and 0xff).toByte()))
+                out.write(audio.pcm)
+            }
+        } catch (e: Exception) { }
+        return audio
     }
 
     private fun deviceSpeak(text: String, option: VoiceOption, p: CharacterPack) {

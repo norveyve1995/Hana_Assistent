@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
         Store.init(this)
         Notifier.createChannel(this)
         enableEdgeToEdge()
+        applyLockScreenMode()
         setContent { HanaTheme { HanaApp(this) } }
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -57,8 +58,54 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        HanaLive.appVisible = true
+        try { getSystemService(android.app.NotificationManager::class.java).cancel(HanaVoiceService.WAKE_NOTIF_ID) } catch (e: Exception) { }
         tick++
         wakeUpHana()
+    }
+
+    override fun onPause() {
+        HanaLive.appVisible = false
+        super.onPause()
+    }
+
+    /** Permite que Hana aparezca sobre la pantalla de bloqueo cuando la llamas. */
+    fun applyLockScreenMode() {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(Store.showOnLock)
+            setTurnScreenOn(Store.showOnLock)
+        }
+    }
+
+    // ---------------- Permisos para aparecer al llamarla ----------------
+    fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(this)
+
+    fun canFullScreen(): Boolean =
+        Build.VERSION.SDK_INT < 34 || getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+
+    fun openOverlaySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (e: Exception) { openAppSettings() }
+    }
+
+    fun openFullScreenSettings() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+                return
+            } catch (e: Exception) { }
+        }
+        openAppSettings()
+    }
+
+    /** Permisos especiales de Xiaomi (ventanas emergentes en segundo plano, pantalla de bloqueo). */
+    fun openXiaomiPermissions() {
+        val i = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+            setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+            putExtra("extra_pkgname", packageName)
+        }
+        try { startActivity(i) } catch (e: Exception) { openAppSettings() }
     }
 
     // ---------------- Escucha ----------------

@@ -52,6 +52,16 @@ object Store {
         get() = prefs.getBoolean("caption", true)
         set(v) = prefs.edit().putBoolean("caption", v).apply()
 
+    /** Al llamarla, traer la app al frente. */
+    var popUpOnWake: Boolean
+        get() = prefs.getBoolean("popup_wake", true)
+        set(v) = prefs.edit().putBoolean("popup_wake", v).apply()
+
+    /** Mostrarse sobre la pantalla de bloqueo y encender la pantalla al llamarla. */
+    var showOnLock: Boolean
+        get() = prefs.getBoolean("show_on_lock", true)
+        set(v) = prefs.edit().putBoolean("show_on_lock", v).apply()
+
     // ---------- Voz de cada personaje ----------
     fun voiceFor(characterId: String): String = prefs.getString("voice_$characterId", "latina") ?: "latina"
     fun setVoiceFor(characterId: String, voiceId: String) = prefs.edit().putString("voice_$characterId", voiceId).apply()

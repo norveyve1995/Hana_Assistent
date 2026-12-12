@@ -26,7 +26,8 @@ data class CharacterPack(
     val wakeDisplay: List<String>,      // cómo se muestran al usuario
     val personality: String,            // vacío = personalidad por defecto
     val pitch: Float,
-    val images: Map<String, String>     // expresión -> ruta ("asset:..." o archivo)
+    val images: Map<String, String>,    // expresión -> ruta ("asset:..." o archivo)
+    val greetings: List<String> = listOf("Dime...")
 ) {
     /** Emociones que el modelo puede usar (todas menos las de animación). */
     val emotions: List<String>
@@ -107,7 +108,9 @@ object Characters {
             wakeDisplay = display,
             personality = json?.optString("personalidad").orEmpty(),
             pitch = (json?.optDouble("tono_voz", 1.3) ?: 1.3).toFloat(),
-            images = images
+            images = images,
+            greetings = json?.optJSONArray("saludos")?.toList()?.takeIf { it.isNotEmpty() }
+                ?: listOf("Dime...", "¿Sí? Dime...", "Dime, te escucho...")
         )
     }
 

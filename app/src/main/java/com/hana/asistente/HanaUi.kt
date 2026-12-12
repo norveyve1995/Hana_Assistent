@@ -171,8 +171,16 @@ fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
             )
         }
 
-        // Engranaje de ajustes
-        Box(
+        // Engranaje de ajustes (oculto con el celular bloqueado, para proteger tus ajustes)
+        var locked by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            val km = ctx.getSystemService(android.app.KeyguardManager::class.java)
+            while (true) {
+                locked = km?.isKeyguardLocked == true
+                delay(1000)
+            }
+        }
+        if (!locked) Box(
             Modifier
                 .align(Alignment.TopEnd)
                 .safeDrawingPadding()
@@ -427,6 +435,21 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         SwitchRow("Mostrar subtítulos", caption) { caption = it; Store.showCaption = it }
         Hint("Botón del casco (Q58 Max): toca dos veces el botón de asistente. Si el celular pregunta con qué app, elige Hana → Siempre.")
         OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
+
+        // ---------- Al llamarla ----------
+        SectionTitle("Cuando la llamas")
+        var popUp by remember { mutableStateOf(Store.popUpOnWake) }
+        var onLock by remember { mutableStateOf(Store.showOnLock) }
+        SwitchRow("Abrir la app y decir \"Dime...\"", popUp) { popUp = it; Store.popUpOnWake = it }
+        SwitchRow("Aparecer también con el celular bloqueado", onLock) { onLock = it; Store.showOnLock = it; a.applyLockScreenMode() }
+        Hint("Si llevas el celular en el bolsillo, apaga la segunda opción para que la pantalla no se encienda sola.")
+        val overlayOk = remember(tick) { a.canDrawOverlays() }
+        val fullOk = remember(tick) { a.canFullScreen() }
+        Hint("Para que Android deje aparecer a Hana estando en otra app, dale estos permisos:")
+        OutlinedButton(onClick = { a.openOverlaySettings() }) { Text((if (overlayOk) "✓ " else "") + "Mostrar sobre otras apps") }
+        OutlinedButton(onClick = { a.openXiaomiPermissions() }) { Text("Permisos de Xiaomi") }
+        Hint("En \"Permisos de Xiaomi\" activa \"Mostrar ventanas emergentes mientras se ejecuta en segundo plano\" y \"Mostrar en pantalla de bloqueo\".")
+        if (!fullOk) OutlinedButton(onClick = { a.openFullScreenSettings() }) { Text("Permitir notificaciones de pantalla completa") }
 
         // ---------- Cerebro ----------
         SectionTitle("Cerebro (Gemini)")
