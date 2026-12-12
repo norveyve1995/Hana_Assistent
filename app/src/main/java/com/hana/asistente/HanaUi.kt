@@ -352,6 +352,41 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         OutlinedButton(onClick = { a.pickCharacterZip() }, modifier = Modifier.padding(top = 6.dp)) { Text("Agregar personaje (.zip)") }
         Hint("El zip lleva las imágenes de las expresiones. Hana reconoce cada una por el nombre del archivo: sonrisa/dulce (base), parpadeando, abriendo_boca, sonrojada, enojada, reganando, avergonzada, sorprendida, pensando, triste, feliz. Las de parpadear y hablar deben tener la misma pose que la base.")
 
+        // ---------- Voz ----------
+        val activePack = remember(tick, charVersion) { Characters.active(ctx) }
+        SectionTitle("Voz de ${activePack.name}")
+        var selectedVoice by remember(activePack.id) { mutableStateOf(Store.voiceFor(activePack.id)) }
+        var pitch by remember(activePack.id) { mutableFloatStateOf(Store.pitchFor(activePack.id, activePack.pitch)) }
+        var rate by remember(activePack.id) { mutableFloatStateOf(Store.rateFor(activePack.id)) }
+        Voices.all.groupBy { it.group }.forEach { (group, options) ->
+            Text(group, fontSize = 13.sp, color = Gris, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+            options.forEach { v ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedVoice = v.id; Store.setVoiceFor(activePack.id, v.id) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = selectedVoice == v.id, onClick = { selectedVoice = v.id; Store.setVoiceFor(activePack.id, v.id) })
+                    Text(v.label, modifier = Modifier.weight(1f), color = Tinta, fontSize = 14.sp)
+                    TextButton(onClick = { a.previewVoice(v.id) }) { Text("Escuchar") }
+                }
+            }
+        }
+        Text("Tono: %.2f".format(pitch), color = Tinta, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        Slider(value = pitch, onValueChange = { pitch = it }, onValueChangeFinished = { Store.setPitchFor(activePack.id, pitch) }, valueRange = 0.6f..2.0f)
+        Text("Velocidad: %.2f".format(rate), color = Tinta, fontSize = 14.sp)
+        Slider(value = rate, onValueChange = { rate = it }, onValueChangeFinished = { Store.setRateFor(activePack.id, rate) }, valueRange = 0.6f..1.6f)
+        Hint("Tono y velocidad aplican a las voces del celular. Para la japonesa y la rusa (y otras que falten), instala ese idioma en el motor de voz de Google:")
+        OutlinedButton(onClick = { a.openTtsSettings() }) { Text("Instalar voces del celular") }
+        var ttsModel by remember { mutableStateOf(Store.ttsModel) }
+        OutlinedTextField(
+            value = ttsModel, onValueChange = { ttsModel = it; Store.ttsModel = it },
+            label = { Text("Modelo de voz de Gemini") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+        )
+        Hint("Las voces de Gemini hacen una llamada extra por cada respuesta (gastan más cuota y tardan un poco más). Si fallan, Hana usa la voz del celular y te avisa abajo en la pantalla.")
+
         // ---------- Solo mi voz ----------
         SectionTitle("Responder solo a mi voz")
         val hasPrint = remember(voiceVersion, tick) { VoiceId.saved() != null }
@@ -390,7 +425,6 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         SwitchRow("Usar el micrófono del casco mientras espera su nombre", helmet) { helmet = it; a.setHelmetMic(it) }
         Hint("Con el micrófono del casco activo todo el tiempo, la música por el intercomunicador se oye como llamada. Apagado, Hana usa el micrófono del casco solo mientras te escucha.")
         SwitchRow("Mostrar subtítulos", caption) { caption = it; Store.showCaption = it }
-        OutlinedButton(onClick = { a.testVoice() }) { Text("Probar voz") }
         Hint("Botón del casco (Q58 Max): toca dos veces el botón de asistente. Si el celular pregunta con qué app, elige Hana → Siempre.")
         OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
 

@@ -17,6 +17,14 @@ object GeminiClient {
         contents: JSONArray,
         functionDeclarations: JSONArray
     ): JSONObject {
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+            .put("contents", contents)
+            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", functionDeclarations)))
+        return post(apiKey, model, body)
+    }
+
+    fun post(apiKey: String, model: String, body: JSONObject): JSONObject {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val conn = url.openConnection() as HttpURLConnection
         try {
@@ -26,12 +34,6 @@ object GeminiClient {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.setRequestProperty("x-goog-api-key", apiKey)
-
-            val body = JSONObject()
-                .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
-                .put("contents", contents)
-                .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", functionDeclarations)))
-
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
 
             val code = conn.responseCode

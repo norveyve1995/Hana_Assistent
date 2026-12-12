@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -56,6 +58,7 @@ class HanaVoiceService : Service() {
         const val ACTION_ENROLL = "com.hana.asistente.ENROLL"
         const val ACTION_SAY = "com.hana.asistente.SAY"
         const val EXTRA_TEXT = "text"
+        const val EXTRA_VOICE = "voice"
         private const val NOTIF_ID = 4242
         private const val CHANNEL = "hana_escucha"
         private const val TAG = "HanaVoz"
@@ -65,9 +68,10 @@ class HanaVoiceService : Service() {
         var running = false
             private set
 
-        fun start(ctx: Context, action: String, text: String? = null) {
+        fun start(ctx: Context, action: String, text: String? = null, voice: String? = null) {
             val i = Intent(ctx, HanaVoiceService::class.java).setAction(action)
             if (text != null) i.putExtra(EXTRA_TEXT, text)
+            if (voice != null) i.putExtra(EXTRA_VOICE, voice)
             ContextCompat.startForegroundService(ctx, i)
         }
     }
@@ -96,6 +100,12 @@ class HanaVoiceService : Service() {
     private var afterSpeech: (() -> Unit)? = null
     private var pendingListen = false
     private val enrollSamples = mutableListOf<FloatArray>()
+    private var track: AudioTrack? = null
+    private var askVosk: SpeechService? = null
+    private var askCandidates: List<String> = emptyList()
+    private var askAttempt = 0
+    private var lastAskPartial = ""
+    private var lastErrors = mutableListOf<String>()
 
     private val speechAttrs: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -159,7 +169,7 @@ class HanaVoiceService : Service() {
             }
             ACTION_LISTEN -> if (model == null && Store.wakeWord) { pendingListen = true; ensureModels() } else askNow()
             ACTION_ENROLL -> startEnroll()
-            ACTION_SAY -> intent.getStringExtra(EXTRA_TEXT)?.let { speakThen(it) }
+            ACTION_SAY -> intent.getStringExtra(EXTRA_TEXT)?.let { stopWake(); stopAskers(); stopAllAudio(); speakThen(it, voiceOverride = intent.getStringExtra(EXTRA_VOICE)) }
             else -> if (state == State.IDLE || state == State.WAKE) restartWake()
         }
         return START_NOT_STICKY
@@ -302,9 +312,8 @@ class HanaVoiceService : Service() {
     // ---------------- Registro de voz ----------------
     private fun startEnroll() {
         stopWake()
-        recognizer?.destroy()
-        recognizer = null
-        tts?.stop()
+        stopAskers()
+        stopAllAudio()
         enrollSamples.clear()
         followUp = false
         state = State.ENROLL
@@ -312,7 +321,7 @@ class HanaVoiceService : Service() {
         val phrase = p.wakeDisplay.firstOrNull() ?: "Oye ${p.name}"
         HanaLive.post { mode = Mode.ENROLL; info = "Registro de voz 0 de $ENROLL_SAMPLES"; expression = Expr.BASE }
         updateNotification("Registrando tu voz…")
-        speakThen("[feliz] Vamos a registrar tu voz. Di \"$phrase\" cinco veces, haciendo una pausa después de cada una.") {
+        speakThen("[feliz] Vamos a registrar tu voz. Di \"$phrase\" cinco veces, haciendo una pausa después de cada una.", null) {
             if (state != State.ENROLL) return@speakThen
             if (model == null) ensureModels() else startVosk()
             main.postDelayed({
@@ -349,41 +358,106 @@ class HanaVoiceService : Service() {
     private fun askNow() {
         if (state == State.ASKING || state == State.THINKING || state == State.ENROLL) return
         stopWake()
-        tts?.stop()
+        stopAllAudio()
         speaking = false
         afterSpeech = null
-        recognizer?.destroy()
-        recognizer = null
+        stopAskers()
         state = State.ASKING
         HanaLive.post { mode = Mode.LISTENING; talking = false; info = "" }
         updateNotification("Te escucho…")
         beep()
         val usedHeadset = enableHeadsetMic()
-        main.postDelayed({ if (state == State.ASKING) startRecognizer() }, if (usedHeadset) 900L else 350L)
+        // Orden de reconocedores: primero el que funcionó la última vez.
+        askCandidates = (listOf(Store.recognizerMode) + listOf("google", "default", "ondevice", "vosk"))
+            .filter { it.isNotEmpty() }.distinct()
+        askAttempt = 0
+        lastErrors.clear()
+        // Esperamos a que el detector suelte el micrófono (y a que conecte el del casco).
+        main.postDelayed({ if (state == State.ASKING) startAsker() }, if (usedHeadset) 1000L else 600L)
     }
 
-    private fun createRecognizer(): SpeechRecognizer? {
-        val googlePkg = "com.google.android.googlequicksearchbox"
-        val hasGoogle = try { packageManager.getPackageInfo(googlePkg, 0); true } catch (e: Exception) { false }
-        if (hasGoogle) {
-            try {
-                return SpeechRecognizer.createSpeechRecognizer(
+    private fun stopAskers() {
+        recognizer?.let { try { it.cancel() } catch (e: Exception) { }; try { it.destroy() } catch (e: Exception) { } }
+        recognizer = null
+        askVosk?.let { try { it.stop() } catch (e: Exception) { }; try { it.shutdown() } catch (e: Exception) { } }
+        askVosk = null
+    }
+
+    /** Prueba el siguiente reconocedor disponible. */
+    private fun startAsker() {
+        stopAskers()
+        while (askAttempt < askCandidates.size) {
+            val mode = askCandidates[askAttempt]
+            val ok = when (mode) {
+                "vosk" -> startVoskAsk()
+                else -> startAndroidRecognizer(mode)
+            }
+            if (ok) return
+            lastErrors.add("$mode: no disponible")
+            askAttempt++
+        }
+        // Ninguno funcionó.
+        disableHeadsetMic()
+        followUp = false
+        Log.e(TAG, "Ningún reconocedor funcionó: $lastErrors")
+        HanaLive.post { info = "Reconocedores: " + lastErrors.joinToString(" · ") }
+        speakThen("[triste] No pude usar el micrófono para entenderte. Revisa en Ajustes que Hana tenga permiso de micrófono.")
+    }
+
+    private fun askerFailed(mode: String, why: String) {
+        Log.w(TAG, "Reconocedor $mode falló: $why")
+        lastErrors.add("$mode: $why")
+        stopAskers()
+        if (state != State.ASKING) return
+        askAttempt++
+        main.postDelayed({ if (state == State.ASKING) startAsker() }, 300)
+    }
+
+    private fun askerWorked(mode: String, text: String) {
+        if (Store.recognizerMode != mode) Store.recognizerMode = mode
+        stopAskers()
+        handleQuestion(text)
+    }
+
+    private fun askerHeardNothing(mode: String) {
+        // El reconocedor funciona, simplemente no dijiste nada: volvemos a esperar su nombre sin gastar cuota.
+        if (Store.recognizerMode.isEmpty()) Store.recognizerMode = mode
+        stopAskers()
+        disableHeadsetMic()
+        followUp = false
+        backToWake()
+    }
+
+    private fun createAndroidRecognizer(mode: String): SpeechRecognizer? = try {
+        when (mode) {
+            "google" -> {
+                val googlePkg = "com.google.android.googlequicksearchbox"
+                packageManager.getPackageInfo(googlePkg, 0)
+                SpeechRecognizer.createSpeechRecognizer(
                     this, ComponentName(googlePkg, "com.google.android.voicesearch.serviceapi.GoogleRecognitionService")
                 )
-            } catch (e: Exception) {
-                Log.w(TAG, "No pude usar el reconocedor de Google directamente", e)
             }
+            "default" -> if (SpeechRecognizer.isRecognitionAvailable(this)) SpeechRecognizer.createSpeechRecognizer(this) else null
+            "ondevice" -> if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this) else null
+            else -> null
         }
-        return if (SpeechRecognizer.isRecognitionAvailable(this)) SpeechRecognizer.createSpeechRecognizer(this) else null
+    } catch (e: Exception) {
+        null
     }
 
-    private fun startRecognizer() {
-        val r = createRecognizer()
-        if (r == null) {
-            followUp = false
-            speakThen("[triste] No encontré el reconocimiento de voz de Google en este celular.")
-            return
-        }
+    private fun errorName(code: Int): String = when (code) {
+        SpeechRecognizer.ERROR_AUDIO -> "audio"
+        SpeechRecognizer.ERROR_CLIENT -> "cliente"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "permisos"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "red"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "ocupado"
+        SpeechRecognizer.ERROR_SERVER -> "servidor"
+        else -> "código $code"
+    }
+
+    private fun startAndroidRecognizer(mode: String): Boolean {
+        val r = createAndroidRecognizer(mode) ?: return false
         recognizer = r
         r.setRecognitionListener(object : android.speech.RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -395,24 +469,15 @@ class HanaVoiceService : Service() {
             override fun onEvent(eventType: Int, params: Bundle?) {}
 
             override fun onError(error: Int) {
-                Log.w(TAG, "Reconocedor error $error")
-                disableHeadsetMic()
-                recognizer?.destroy()
-                recognizer = null
+                if (recognizer !== r) return
                 val noSpeech = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                if (noSpeech) {
-                    // Silencio: vuelve a esperar su nombre sin decir nada (no gasta cuota).
-                    followUp = false
-                    backToWake()
-                } else {
-                    followUp = false
-                    speakThen("[triste] Tuve un problemita con el micrófono.")
-                }
+                if (noSpeech) askerHeardNothing(mode) else askerFailed(mode, errorName(error))
             }
 
             override fun onResults(results: Bundle?) {
+                if (recognizer !== r) return
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (text.isNullOrBlank()) onError(SpeechRecognizer.ERROR_NO_MATCH) else handleQuestion(text)
+                if (text.isNullOrBlank()) askerHeardNothing(mode) else askerWorked(mode, text)
             }
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -421,19 +486,53 @@ class HanaVoiceService : Service() {
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
-        try {
+        return try {
             r.startListening(intent)
+            true
         } catch (e: Exception) {
-            Log.e(TAG, "startListening", e)
-            followUp = false
-            speakThen("[triste] No pude abrir el reconocimiento de voz.")
+            recognizer = null
+            try { r.destroy() } catch (x: Exception) { }
+            false
+        }
+    }
+
+    /** Reconocimiento sin internet con el modelo Vosk (respaldo). */
+    private fun startVoskAsk(): Boolean {
+        val m = model ?: return false
+        return try {
+            lastAskPartial = ""
+            val rec = Recognizer(m, 16000.0f)
+            askVosk = SpeechService(rec, 16000.0f).also { it.startListening(voskAskListener, 10_000) }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Vosk (pregunta) falló", e)
+            false
+        }
+    }
+
+    private val voskAskListener = object : org.vosk.android.RecognitionListener {
+        private fun textOf(json: String?, key: String) = try { JSONObject(json ?: "{}").optString(key).trim() } catch (e: Exception) { "" }
+        override fun onPartialResult(hypothesis: String?) {
+            val t = textOf(hypothesis, "partial")
+            if (t.isNotEmpty()) lastAskPartial = t
+        }
+        override fun onResult(hypothesis: String?) {
+            if (state != State.ASKING || askVosk == null) return
+            val t = textOf(hypothesis, "text")
+            if (t.isNotEmpty()) askerWorked("vosk", t)
+        }
+        override fun onFinalResult(hypothesis: String?) = onResult(hypothesis)
+        override fun onError(exception: Exception?) {
+            if (state == State.ASKING && askVosk != null) askerFailed("vosk", exception?.message ?: "error")
+        }
+        override fun onTimeout() {
+            if (state != State.ASKING || askVosk == null) return
+            if (lastAskPartial.isNotEmpty()) askerWorked("vosk", lastAskPartial) else askerHeardNothing("vosk")
         }
     }
 
     private fun handleQuestion(text: String) {
         disableHeadsetMic()
-        recognizer?.destroy()
-        recognizer = null
         state = State.THINKING
         HanaLive.post { mode = Mode.THINKING; expression = Expr.THINK; caption = "" }
         updateNotification("Pensando…")
@@ -456,7 +555,7 @@ class HanaVoiceService : Service() {
 
     // ---------------- Hablar ----------------
     /** Habla un texto (puede traer etiqueta de emoción) y luego ejecuta [then] o vuelve a escuchar. */
-    private fun speakThen(raw: String, then: (() -> Unit)? = null) {
+    private fun speakThen(raw: String, voiceOverride: String? = null, then: (() -> Unit)? = null) {
         val (emo, text) = HanaBrain.parseEmotion(raw)
         val clean = text.replace(Regex("\\[[\\p{L}_]+]"), "").trim()
         val p = pack ?: Characters.active(this)
@@ -470,14 +569,107 @@ class HanaVoiceService : Service() {
         afterSpeech = then
         HanaLive.post { mode = Mode.SPEAKING; expression = expr; caption = clean }
         updateNotification("Hablando…")
+        if (clean.isEmpty()) {
+            main.postDelayed({ onSpeechDone() }, 300)
+            return
+        }
+        val option = if (voiceOverride != null) Voices.byId(voiceOverride) else Voices.forCharacter(p)
+        requestFocus()
+        if (option.isGemini && Store.apiKey.isNotBlank()) {
+            val spokenText = HanaBrain.cleanForSpeech(clean)
+            scope.launch {
+                val audio = withContext(Dispatchers.IO) {
+                    try {
+                        GeminiTts.synth(Store.apiKey, Store.ttsModel, option, spokenText)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Voz de Gemini falló, uso la del celular", e)
+                        val why = if (e is GeminiException) "error ${e.code}" else (e.message ?: "error")
+                        HanaLive.post { info = "La voz de Gemini falló ($why); usé la del celular" }
+                        null
+                    }
+                }
+                if (!speaking) return@launch
+                if (audio != null && audio.pcm.size > 1000) playPcm(audio) else deviceSpeak(clean, Voices.byId("latina"), p)
+            }
+        } else {
+            deviceSpeak(clean, if (option.isGemini) Voices.byId("latina") else option, p)
+        }
+    }
+
+    private fun deviceSpeak(text: String, option: VoiceOption, p: CharacterPack) {
         val t = tts
-        if (t == null || !ttsReady || clean.isEmpty()) {
+        if (t == null || !ttsReady) {
             main.postDelayed({ onSpeechDone() }, 400)
             return
         }
-        requestFocus()
-        t.setPitch(p.pitch)
-        t.speak(HanaBrain.cleanForSpeech(clean), TextToSpeech.QUEUE_FLUSH, null, "svc")
+        var useOption = option
+        val loc = Locale.forLanguageTag(option.locale)
+        if (t.setLanguage(loc) < TextToSpeech.LANG_AVAILABLE) {
+            HanaLive.post { info = "Falta instalar la voz \"${option.label}\" en el celular" }
+            useOption = Voices.byId("latina")
+            for (tag in listOf("es-CO", "es-419", "es-US", "es-MX", "es-ES", "es")) {
+                if (t.setLanguage(Locale.forLanguageTag(tag)) >= TextToSpeech.LANG_AVAILABLE) break
+            }
+        }
+        t.setPitch(Store.pitchFor(p.id, p.pitch) * useOption.pitchMul)
+        t.setSpeechRate(Store.rateFor(p.id))
+        t.speak(Voices.prepare(useOption, HanaBrain.cleanForSpeech(text)), TextToSpeech.QUEUE_FLUSH, null, "svc")
+    }
+
+    private val trackTimeout = Runnable { finishTrack() }
+
+    private fun playPcm(audio: GeminiTts.Audio) {
+        stopTrack()
+        val pcm = if (audio.pcm.size % 2 == 0) audio.pcm else audio.pcm.copyOf(audio.pcm.size - 1)
+        try {
+            val t = AudioTrack.Builder()
+                .setAudioAttributes(speechAttrs)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(audio.sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.size)
+                .build()
+            t.write(pcm, 0, pcm.size)
+            val frames = pcm.size / 2
+            t.setNotificationMarkerPosition(frames - 1)
+            t.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                override fun onMarkerReached(track: AudioTrack?) { main.post { finishTrack() } }
+                override fun onPeriodicNotification(track: AudioTrack?) {}
+            }, main)
+            track = t
+            HanaLive.post { talking = true }
+            t.play()
+            main.postDelayed(trackTimeout, frames * 1000L / audio.sampleRate + 800)
+        } catch (e: Exception) {
+            Log.e(TAG, "No pude reproducir el audio de Gemini", e)
+            finishTrack()
+        }
+    }
+
+    private fun finishTrack() {
+        main.removeCallbacks(trackTimeout)
+        if (track == null && !speaking) return
+        stopTrack()
+        onSpeechDone()
+    }
+
+    private fun stopTrack() {
+        main.removeCallbacks(trackTimeout)
+        track?.let {
+            try { it.stop() } catch (e: Exception) { }
+            try { it.release() } catch (e: Exception) { }
+        }
+        track = null
+    }
+
+    private fun stopAllAudio() {
+        tts?.stop()
+        stopTrack()
     }
 
     private fun onSpeechDone() {
@@ -561,9 +753,8 @@ class HanaVoiceService : Service() {
 
     private fun shutdownAll() {
         stopWake()
-        recognizer?.destroy()
-        recognizer = null
-        tts?.stop()
+        stopAskers()
+        stopAllAudio()
         speaking = false
         afterSpeech = null
         abandonFocus()

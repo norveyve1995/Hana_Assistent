@@ -114,8 +114,24 @@ class MainActivity : ComponentActivity() {
         withMic { HanaVoiceService.start(this, HanaVoiceService.ACTION_ENROLL) }
     }
 
-    fun testVoice() {
-        withMic { HanaVoiceService.start(this, HanaVoiceService.ACTION_SAY, "[feliz] ¡Hola! Así suena mi voz. ¿Te gusta?") }
+    fun previewVoice(voiceId: String) {
+        val name = Characters.active(this).name
+        val sample = "[feliz] ¡Hola! Soy $name. Mañana a las 7:30 te recuerdo la reunión, ¿te gusta cómo sueno así?"
+        withMic { HanaVoiceService.start(this, HanaVoiceService.ACTION_SAY, sample, voiceId) }
+    }
+
+    fun openTtsSettings() {
+        val intents = listOf(
+            Intent("com.android.settings.TTS_SETTINGS"),
+            Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (i in intents) {
+            try {
+                startActivity(i)
+                return
+            } catch (e: Exception) { }
+        }
     }
 
     // ---------------- Personajes ----------------

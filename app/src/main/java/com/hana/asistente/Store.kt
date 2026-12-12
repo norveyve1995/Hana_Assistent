@@ -52,6 +52,27 @@ object Store {
         get() = prefs.getBoolean("caption", true)
         set(v) = prefs.edit().putBoolean("caption", v).apply()
 
+    // ---------- Voz de cada personaje ----------
+    fun voiceFor(characterId: String): String = prefs.getString("voice_$characterId", "latina") ?: "latina"
+    fun setVoiceFor(characterId: String, voiceId: String) = prefs.edit().putString("voice_$characterId", voiceId).apply()
+
+    fun pitchFor(characterId: String, default: Float): Float = prefs.getFloat("pitch_$characterId", default)
+    fun setPitchFor(characterId: String, v: Float) = prefs.edit().putFloat("pitch_$characterId", v).apply()
+
+    fun rateFor(characterId: String): Float = prefs.getFloat("rate_$characterId", 1.05f)
+    fun setRateFor(characterId: String, v: Float) = prefs.edit().putFloat("rate_$characterId", v).apply()
+
+    var ttsModel: String
+        get() = prefs.getString("tts_model", DEFAULT_TTS_MODEL) ?: DEFAULT_TTS_MODEL
+        set(v) = prefs.edit().putString("tts_model", v.trim().ifEmpty { DEFAULT_TTS_MODEL }).apply()
+
+    const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+
+    /** Último reconocedor de voz que funcionó ("google", "default", "ondevice", "vosk"). */
+    var recognizerMode: String
+        get() = prefs.getString("recognizer", "") ?: ""
+        set(v) = prefs.edit().putString("recognizer", v).apply()
+
     // ---------- Reconocer solo mi voz ----------
     var voiceprint: String
         get() = prefs.getString("voiceprint", "") ?: ""
