@@ -104,6 +104,8 @@ class HanaVoiceService : Service() {
     private var headsetMicOn = false
     private var isForeground = false
     private var followUp = false
+    /** Hasta cuándo seguimos escuchando sin pedir "Oye Hana" (ventana de conversación). */
+    private var listenUntil = 0L
     private var speaking = false
     private var afterSpeech: (() -> Unit)? = null
     private var pendingListen = false
@@ -311,6 +313,23 @@ class HanaVoiceService : Service() {
             }
         }
         if (isLock) lockScreen() else onWake()
+    }
+
+    // ---------------- Abrir apps ----------------
+    private fun openApp(app: AppLauncher.App) {
+        followUp = false
+        state = State.THINKING
+        if (isLocked()) HanaLive.post { onHide?.invoke() }
+        val ok = AppLauncher.launch(this, app)
+        Store.saveChat(Store.chat() + ChatMessage("hana", "Abriendo ${app.label}"))
+        speakThen(if (ok) "[feliz] Abriendo ${app.label}~" else "[triste] No pude abrir ${app.label}. Revisa en mis ajustes el permiso de mostrarme sobre otras apps.")
+    }
+
+    private fun isLocked(): Boolean = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    private fun isGoodbye(text: String): Boolean {
+        val t = AppLauncher.norm(text)
+        return Regex("^(gracias|muchas gracias|listo|eso es todo|nada mas|chao|adios|hasta luego|nos vemos|ya|ya no|no gracias|nada)( [a-z]+)?$").matches(t)
     }
 
     // ---------------- Modo Shazam ----------------
@@ -555,6 +574,7 @@ class HanaVoiceService : Service() {
             .filter { it.isNotEmpty() }.distinct()
         askAttempt = 0
         lastErrors.clear()
+        listenUntil = System.currentTimeMillis() + (Store.listenWindowSec * 1000).toLong()
         // Esperamos a que el detector suelte el micrófono (y a que conecte el del casco).
         main.postDelayed({ if (state == State.ASKING) startAsker() }, if (usedHeadset) 1000L else 600L)
     }
@@ -603,9 +623,14 @@ class HanaVoiceService : Service() {
     }
 
     private fun askerHeardNothing(mode: String) {
-        // El reconocedor funciona, simplemente no dijiste nada: volvemos a esperar su nombre sin gastar cuota.
         if (Store.recognizerMode.isEmpty()) Store.recognizerMode = mode
         stopAskers()
+        // El reconocedor se rinde rápido con el silencio: seguimos escuchando hasta que se acabe la ventana.
+        if (state == State.ASKING && System.currentTimeMillis() < listenUntil) {
+            main.postDelayed({ if (state == State.ASKING) startAsker() }, 150)
+            return
+        }
+        // Silencio largo: volvemos a esperar su nombre sin gastar cuota.
         disableHeadsetMic()
         followUp = false
         backToWake()
@@ -668,6 +693,8 @@ class HanaVoiceService : Service() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
         }
         return try {
             r.startListening(intent)
@@ -724,6 +751,13 @@ class HanaVoiceService : Service() {
             identifySound(text)
             return
         }
+        AppLauncher.parseOpenCommand(text)?.let { name ->
+            val app = AppLauncher.find(this, name)
+            if (app != null) {
+                openApp(app)
+                return
+            }
+        }
         state = State.THINKING
         HanaLive.post { mode = Mode.THINKING; expression = Expr.THINK; caption = "" }
         updateNotification("Pensando…")
@@ -739,7 +773,7 @@ class HanaVoiceService : Service() {
             }
             val (_, clean) = HanaBrain.parseEmotion(reply)
             Store.saveChat(Store.chat() + ChatMessage("hana", clean))
-            followUp = Store.continuous
+            followUp = Store.continuous && !isGoodbye(text)
             speakThen(reply)
         }
     }

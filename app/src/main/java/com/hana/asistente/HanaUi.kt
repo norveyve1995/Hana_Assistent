@@ -434,6 +434,10 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         var caption by remember { mutableStateOf(Store.showCaption) }
         SwitchRow("Hana despierta (escucha su nombre)", wakeOn) { a.setWakeWord(it) }
         SwitchRow("Seguir conversando sin repetir su nombre", follow) { follow = it; Store.continuous = it }
+        var window by remember { mutableFloatStateOf(Store.listenWindowSec) }
+        Text("Tiempo que te sigue escuchando: %.0f s".format(window), color = Tinta, fontSize = 14.sp)
+        Slider(value = window, onValueChange = { window = it }, onValueChangeFinished = { Store.listenWindowSec = window }, valueRange = 5f..30f)
+        Hint("Después de \"Dime…\" o de cada respuesta, Hana espera este tiempo a que hables. Di \"gracias\" o \"eso es todo\" para terminar la conversación.")
         SwitchRow("Usar el micrófono del casco mientras espera su nombre", helmet) { helmet = it; a.setHelmetMic(it) }
         Hint("Con el micrófono del casco activo todo el tiempo, la música por el intercomunicador se oye como llamada. Apagado, Hana usa el micrófono del casco solo mientras te escucha.")
         SwitchRow("Mostrar subtítulos", caption) { caption = it; Store.showCaption = it }

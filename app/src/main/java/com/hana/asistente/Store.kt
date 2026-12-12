@@ -44,6 +44,11 @@ object Store {
         get() = prefs.getBoolean("continuous2", true)
         set(v) = prefs.edit().putBoolean("continuous2", v).apply()
 
+    /** Segundos que Hana sigue escuchando (sin pedir su nombre) después de "Dime…" o de responder. */
+    var listenWindowSec: Float
+        get() = prefs.getFloat("listen_window", 12f)
+        set(v) = prefs.edit().putFloat("listen_window", v).apply()
+
     /** Segundos máximos que Hana puede tardar pensando una respuesta. */
     var thinkLimitSec: Float
         get() = prefs.getFloat("think_limit", 8f)

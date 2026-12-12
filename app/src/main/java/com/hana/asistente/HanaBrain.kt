@@ -92,6 +92,8 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
         .put(fn("crear_nota", "Guarda una nota rápida.",
             Triple("texto", "STRING", "Contenido de la nota")))
         .put(fn("listar_notas", "Lista las notas guardadas, con su id."))
+        .put(fn("abrir_app", "Abre una aplicación instalada en el celular (WhatsApp, Spotify, Waze, cámara, etc.).",
+            Triple("nombre", "STRING", "Nombre de la app tal como lo dijo el usuario")))
         .put(fn("borrar_nota", "Borra una nota por su id (usa listar_notas para saber el id).",
             Triple("id", "INTEGER", "Id de la nota")))
 
@@ -133,6 +135,14 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
                 JSONObject().put("notas", arr)
             }
             "borrar_nota" -> JSONObject().put("ok", Store.deleteNote(args.optLong("id", -1)))
+            "abrir_app" -> {
+                val app = AppLauncher.find(ctx, args.optString("nombre"))
+                when {
+                    app == null -> JSONObject().put("error", "No encontré esa app instalada.")
+                    AppLauncher.launch(ctx, app) -> JSONObject().put("ok", true).put("app", app.label)
+                    else -> JSONObject().put("error", "No pude abrir ${app.label}.")
+                }
+            }
             else -> JSONObject().put("error", "Función desconocida: $name")
         }
     } catch (e: Exception) {
