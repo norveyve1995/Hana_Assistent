@@ -60,6 +60,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Al volver de dar el permiso de superposición, actualizamos la burbuja.
+        if (Store.bubble && HanaVoiceService.running) restartListening()
         HanaLive.appVisible = true
         try { getSystemService(android.app.NotificationManager::class.java).cancel(HanaVoiceService.WAKE_NOTIF_ID) } catch (e: Exception) { }
         tick++
@@ -121,6 +123,20 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(HanaAdmin.requestIntent(this))
         } catch (e: Exception) { openAppSettings() }
+    }
+
+    fun setBubble(enabled: Boolean) {
+        Store.bubble = enabled
+        if (enabled && !Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Activa \"Mostrar sobre otras apps\" para Hana y vuelve", Toast.LENGTH_LONG).show()
+            openOverlaySettings()
+            return
+        }
+        if (enabled && !Store.wakeWord) {
+            Toast.makeText(this, "Hana flotante necesita que Hana esté despierta", Toast.LENGTH_LONG).show()
+        }
+        if (HanaVoiceService.running || (enabled && Store.wakeWord)) restartListening()
+        tick++
     }
 
     fun canTurnScreenOff(): Boolean = ScreenOff.canWrite(this)

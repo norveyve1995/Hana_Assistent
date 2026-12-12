@@ -28,7 +28,9 @@ data class CharacterPack(
     val pitch: Float,
     val images: Map<String, String>,    // expresión -> ruta ("asset:..." o archivo)
     val greetings: List<String> = listOf("Dime..."),
-    val animation: String? = null       // zonas de cola/orejas (JSON "animacion" de personaje.json)
+    val animation: String? = null,      // zonas de cola/orejas (JSON "animacion" de personaje.json)
+    val bubbleCrop: List<Float>? = null, // recorte para la burbuja flotante [x, y, ancho, alto] en píxeles originales
+    val sourceWidth: Int = 0            // ancho original de las imágenes (para escalar el recorte)
 ) {
     /** Frases offline para bloquear la pantalla ("ana bloqueo", "bloquea la pantalla"...). */
     val lockPhrases: List<String>
@@ -118,6 +120,9 @@ object Characters {
             pitch = (json?.optDouble("tono_voz", 1.3) ?: 1.3).toFloat(),
             images = images,
             animation = json?.optJSONObject("animacion")?.toString(),
+            bubbleCrop = json?.optJSONObject("flotante")?.optJSONArray("recorte")?.let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } },
+            sourceWidth = json?.optJSONObject("flotante")?.optInt("ancho", 0)?.takeIf { it > 0 }
+                ?: json?.optJSONObject("animacion")?.optInt("ancho", 0) ?: 0,
             greetings = json?.optJSONArray("saludos")?.toList()?.takeIf { it.isNotEmpty() }
                 ?: listOf("Dime...", "¿Sí? Dime...", "Dime, te escucho...")
         )

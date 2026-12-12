@@ -444,6 +444,19 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         Hint("Botón del casco (Q58 Max): toca dos veces el botón de asistente. Si el celular pregunta con qué app, elige Hana → Siempre.")
         OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
 
+        // ---------- Hana flotante ----------
+        SectionTitle("Hana flotante")
+        var bubbleOn by remember(tick) { mutableStateOf(Store.bubble && a.canDrawOverlays()) }
+        var bubbleSize by remember { mutableFloatStateOf(Store.bubbleSizeDp) }
+        SwitchRow("Mostrar a ${activePack.name} flotando sobre otras apps", bubbleOn) { bubbleOn = it; a.setBubble(it) }
+        Text("Tamaño: %.0f".format(bubbleSize), color = Tinta, fontSize = 14.sp)
+        Slider(
+            value = bubbleSize, onValueChange = { bubbleSize = it },
+            onValueChangeFinished = { Store.bubbleSizeDp = bubbleSize; if (Store.bubble) a.restartListening() },
+            valueRange = 80f..200f
+        )
+        Hint("Tócala para hablarle (si está hablando, la interrumpes), arrástrala para moverla y mantenla presionada para abrir la app completa. El borde cambia de color: verde escuchando, amarillo pensando, rosado hablando.")
+
         // ---------- Al llamarla ----------
         SectionTitle("Cuando la llamas")
         var popUp by remember { mutableStateOf(Store.popUpOnWake) }

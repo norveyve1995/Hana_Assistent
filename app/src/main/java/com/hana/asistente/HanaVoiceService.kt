@@ -106,6 +106,7 @@ class HanaVoiceService : Service() {
     private var followUp = false
     /** Hasta cuándo seguimos escuchando sin pedir "Oye Hana" (ventana de conversación). */
     private var listenUntil = 0L
+    private var bubble: FloatingHana? = null
     private var speaking = false
     private var afterSpeech: (() -> Unit)? = null
     private var pendingListen = false
@@ -170,6 +171,7 @@ class HanaVoiceService : Service() {
         }
         running = true
         pack = Characters.active(this)
+        updateBubble()
 
         when (intent?.action) {
             ACTION_STOP -> {
@@ -187,6 +189,8 @@ class HanaVoiceService : Service() {
     }
 
     override fun onDestroy() {
+        bubble?.hide()
+        bubble = null
         shutdownAll()
         tts?.shutdown()
         try { model?.close() } catch (e: Exception) { }
@@ -521,8 +525,41 @@ class HanaVoiceService : Service() {
         speakThen("[feliz] $greeting", cacheAudio = true) { askNow(withBeep = false) }
     }
 
+    // ---------------- Hana flotante ----------------
+    private fun updateBubble() {
+        val b = bubble ?: FloatingHana(
+            this,
+            onTap = { onBubbleTap() },
+            onLongPress = {
+                try {
+                    startActivity(Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                } catch (e: Exception) { }
+            }
+        ).also { bubble = it }
+        b.update()
+    }
+
+    private fun onBubbleTap() {
+        when (state) {
+            State.SPEAKING -> {
+                // Interrumpirla y escucharte
+                stopAllAudio()
+                speaking = false
+                afterSpeech = null
+                HanaLive.post { talking = false }
+                state = State.IDLE
+                askNow()
+            }
+            State.ASKING, State.THINKING, State.ENROLL -> {}
+            else -> onWake()
+        }
+    }
+
     private fun bringAppToFront() {
         if (!Store.popUpOnWake || HanaLive.appVisible) return
+        // Si Hana flotante está en pantalla, ella basta (salvo con el celular bloqueado).
+        if (bubble?.isShowing == true && !isLocked()) return
         val i = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra("from_wake", true)

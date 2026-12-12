@@ -44,6 +44,23 @@ object Store {
         get() = prefs.getBoolean("continuous2", true)
         set(v) = prefs.edit().putBoolean("continuous2", v).apply()
 
+    /** Hana en miniatura flotando sobre las demás apps. */
+    var bubble: Boolean
+        get() = prefs.getBoolean("bubble", false)
+        set(v) = prefs.edit().putBoolean("bubble", v).apply()
+
+    var bubbleSizeDp: Float
+        get() = prefs.getFloat("bubble_size", 120f)
+        set(v) = prefs.edit().putFloat("bubble_size", v).apply()
+
+    var bubbleX: Int
+        get() = prefs.getInt("bubble_x", -1)
+        set(v) = prefs.edit().putInt("bubble_x", v).apply()
+
+    var bubbleY: Int
+        get() = prefs.getInt("bubble_y", -1)
+        set(v) = prefs.edit().putInt("bubble_y", v).apply()
+
     /** Segundos que Hana sigue escuchando (sin pedir su nombre) después de "Dime…" o de responder. */
     var listenWindowSec: Float
         get() = prefs.getFloat("listen_window", 12f)
