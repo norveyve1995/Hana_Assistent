@@ -36,6 +36,28 @@ class MainActivity : ComponentActivity() {
             afterMicPermission = null
         }
 
+    private val callPermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
+
+    fun hasCallPermissions(): Boolean = Calls.hasContacts(this) && Calls.hasCallPhone(this)
+
+    fun requestCallPermissions() {
+        callPermissions.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE))
+    }
+
+    /** Tocar a Hana: si está dormida la despierta; si no, le hablas. */
+    fun onAvatarTap() {
+        if (!Store.wakeWord) {
+            withMic {
+                Store.wakeWord = true
+                HanaVoiceService.start(this, HanaVoiceService.ACTION_SAY, "[feliz] ¡Ya desperté! Llámame cuando me necesites.")
+                tick++
+            }
+        } else {
+            listenNow()
+        }
+    }
+
     private val zipPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importCharacter(uri) }
 

@@ -32,6 +32,13 @@ data class CharacterPack(
     val bubbleCrop: List<Float>? = null, // recorte para la burbuja flotante [x, y, ancho, alto] en píxeles originales
     val sourceWidth: Int = 0            // ancho original de las imágenes (para escalar el recorte)
 ) {
+    /** Frases offline para dormirla ("ana duerme", "ana a dormir"...). */
+    val sleepPhrases: List<String>
+        get() {
+            val bare = wakePhrases.minByOrNull { it.length } ?: "ana"
+            return listOf("$bare duerme", "$bare a dormir", "$bare vete a dormir", "$bare descansa", "oye $bare duerme")
+        }
+
     /** Frases offline para bloquear la pantalla ("ana bloqueo", "bloquea la pantalla"...). */
     val lockPhrases: List<String>
         get() {

@@ -171,7 +171,7 @@ fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
                     .fillMaxSize()
                     .safeDrawingPadding()
                     .padding(top = 8.dp, bottom = 72.dp)
-                    .clickable { a.listenNow() }
+                    .clickable { a.onAvatarTap() }
             )
         }
 
@@ -215,7 +215,7 @@ fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
             }
             val wake = pack.wakeDisplay.firstOrNull() ?: "Oye ${pack.name}"
             val status = when (HanaLive.mode) {
-                Mode.OFF -> "Dormida · toca a ${pack.name} para hablarle"
+                Mode.OFF -> "Dormida · tócala para despertarla"
                 Mode.LOADING -> "Despertando…"
                 Mode.WAITING -> "Di \"$wake\""
                 Mode.LISTENING -> "Te escucho…"
@@ -443,6 +443,16 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         SwitchRow("Mostrar subtítulos", caption) { caption = it; Store.showCaption = it }
         Hint("Botón del casco (Q58 Max): toca dos veces el botón de asistente. Si el celular pregunta con qué app, elige Hana → Siempre.")
         OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
+
+        // ---------- Llamadas ----------
+        SectionTitle("Llamadas por voz")
+        val callsOk = remember(tick) { a.hasCallPermissions() }
+        var confirmCalls by remember { mutableStateOf(Store.confirmCalls) }
+        Hint("Di \"llama a mamá\", \"llama a Juan por WhatsApp\" o \"hazle una videollamada a Laura\".")
+        if (callsOk) Text("✓ Permisos listos", color = Color(0xFF2E9E5B), fontWeight = FontWeight.Bold)
+        else OutlinedButton(onClick = { a.requestCallPermissions() }) { Text("Permitir contactos y llamadas") }
+        SwitchRow("Preguntar \"¿Llamo a…?\" antes de llamar", confirmCalls) { confirmCalls = it; Store.confirmCalls = it }
+        Hint("Si lo apagas, Hana llama de una cuando el nombre es claro; si hay dudas, igual te pregunta.")
 
         // ---------- Hana flotante ----------
         SectionTitle("Hana flotante")

@@ -44,6 +44,11 @@ object Store {
         get() = prefs.getBoolean("continuous2", true)
         set(v) = prefs.edit().putBoolean("continuous2", v).apply()
 
+    /** Preguntar "¿Llamo a X?" antes de llamar. */
+    var confirmCalls: Boolean
+        get() = prefs.getBoolean("confirm_calls", true)
+        set(v) = prefs.edit().putBoolean("confirm_calls", v).apply()
+
     /** Hana en miniatura flotando sobre las demás apps. */
     var bubble: Boolean
         get() = prefs.getBoolean("bubble", false)

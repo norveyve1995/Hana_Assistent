@@ -107,6 +107,11 @@ class HanaVoiceService : Service() {
     /** Hasta cuándo seguimos escuchando sin pedir "Oye Hana" (ventana de conversación). */
     private var listenUntil = 0L
     private var bubble: FloatingHana? = null
+
+    private data class PendingCall(val contact: Calls.Contact, val via: Calls.Via, val until: Long)
+    private var pendingCall: PendingCall? = null
+    @Volatile private var inCall = false
+    private var modeListener: Any? = null
     private var speaking = false
     private var afterSpeech: (() -> Unit)? = null
     private var pendingListen = false
@@ -130,6 +135,11 @@ class HanaVoiceService : Service() {
         Store.init(this)
         ScreenOff.restore(this) // por si algo quedó pendiente
         audio = getSystemService(AudioManager::class.java)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val l = AudioManager.OnModeChangedListener { am -> main.post { onAudioMode(am) } }
+            audio.addOnModeChangedListener(ContextCompat.getMainExecutor(this), l)
+            modeListener = l
+        }
         createChannel()
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -189,6 +199,9 @@ class HanaVoiceService : Service() {
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            (modeListener as? AudioManager.OnModeChangedListener)?.let { try { audio.removeOnModeChangedListener(it) } catch (e: Exception) { } }
+        }
         bubble?.hide()
         bubble = null
         shutdownAll()
@@ -230,6 +243,10 @@ class HanaVoiceService : Service() {
     // ---------------- Palabra de activación ----------------
     private fun restartWake() {
         stopWake()
+        if (inCall) {
+            state = State.IDLE
+            return
+        }
         if (!Store.wakeWord) {
             state = State.IDLE
             disableHeadsetMic()
@@ -256,7 +273,7 @@ class HanaVoiceService : Service() {
         stopWake()
         val m = model ?: return false
         val cp = pack ?: Characters.active(this)
-        val phrases = (cp.wakePhrases + cp.lockPhrases).distinct()
+        val phrases = (cp.wakePhrases + cp.lockPhrases + cp.sleepPhrases).distinct()
         return try {
             val grammar = JSONArray().apply { phrases.forEach { put(it) }; put("[unk]") }.toString()
             val rec = Recognizer(m, 16000.0f, grammar)
@@ -290,12 +307,13 @@ class HanaVoiceService : Service() {
         val cp = pack ?: Characters.active(this)
         fun matches(list: List<String>) = list.any { text == it || text.endsWith(" $it") }
         val isLock = matches(cp.lockPhrases)
-        if (!isLock && !matches(cp.wakePhrases)) return
+        val isSleep = matches(cp.sleepPhrases)
+        if (!isLock && !isSleep && !matches(cp.wakePhrases)) return
         val vector = VoiceId.vectorFrom(result)
         Log.i(TAG, "Palabra de activación: \"$text\" (huella: ${vector != null})")
 
         if (state == State.ENROLL) {
-            if (!isLock) onEnrollSample(vector)
+            if (!isLock && !isSleep) onEnrollSample(vector)
             return
         }
 
@@ -316,7 +334,109 @@ class HanaVoiceService : Service() {
                 }
             }
         }
-        if (isLock) lockScreen() else onWake()
+        when {
+            isLock -> lockScreen()
+            isSleep -> sleepNow()
+            else -> onWake()
+        }
+    }
+
+    // ---------------- Llamadas ----------------
+    private fun viaText(v: Calls.Via) = when (v) {
+        Calls.Via.PHONE -> "por llamada normal"
+        Calls.Via.WHATSAPP -> "por WhatsApp"
+        Calls.Via.WHATSAPP_VIDEO -> "por videollamada de WhatsApp"
+    }
+
+    private fun isYes(text: String) =
+        Regex("^(si|sip|dale|claro|ok|okay|okey|hazlo|llama|llamale|por favor|porfa|correcto|exacto|eso|de una|obvio|va|listo|bueno)\\b.*").matches(AppLauncher.norm(text))
+
+    private fun isNo(text: String) =
+        Regex("^(no|nop|cancela|cancelar|mejor no|olvidalo|deja|espera)\\b.*").matches(AppLauncher.norm(text))
+
+    private fun handleCallCommand(name: String, via: Calls.Via) {
+        followUp = false
+        state = State.THINKING
+        if (!Calls.hasContacts(this)) {
+            speakThen("[triste] Para llamar necesito permiso para ver tus contactos. Dámelo en mis ajustes, ¿sí?")
+            return
+        }
+        val m = Calls.find(this, name)
+        if (m == null) {
+            speakThen("[triste] No encontré a \"$name\" en tus contactos.")
+            return
+        }
+        if (!Store.confirmCalls && m.sure) {
+            placeCall(m.contact, via)
+            return
+        }
+        pendingCall = PendingCall(m.contact, via, System.currentTimeMillis() + 30_000)
+        speakThen("[normal] ¿Llamo a ${m.contact.name} ${viaText(via)}?") {
+            state = State.IDLE
+            askNow(withBeep = false)
+        }
+    }
+
+    private fun placeCall(c: Calls.Contact, via: Calls.Via) {
+        followUp = false
+        Store.saveChat(Store.chat() + ChatMessage("hana", "Llamando a ${c.name} ${viaText(via)}"))
+        speakThen("[feliz] Llamando a ${c.name}…") {
+            stopWake()
+            stopAskers()
+            disableHeadsetMic()
+            val ok = Calls.call(this, c, via)
+            state = State.IDLE
+            when {
+                ok -> {
+                    HanaLive.post { mode = Mode.WAITING; info = "Llamando a ${c.name}…" }
+                    // Si la llamada no cambia el audio en unos segundos (o termina), volvemos a escuchar.
+                    main.postDelayed({ if (!inCall && state == State.IDLE) restartWake() }, 8_000)
+                }
+                via != Calls.Via.PHONE -> speakThen("[normal] ${c.name} no aparece en tu WhatsApp, así que te abrí su chat.")
+                else -> speakThen("[triste] No pude hacer la llamada.")
+            }
+        }
+    }
+
+    /** Durante una llamada (normal o de WhatsApp) Hana suelta el micrófono y deja de escuchar. */
+    private fun onAudioMode(am: Int) {
+        val call = am == AudioManager.MODE_IN_CALL || am == AudioManager.MODE_IN_COMMUNICATION ||
+            am == AudioManager.MODE_RINGTONE || (Build.VERSION.SDK_INT >= 30 && am == AudioManager.MODE_CALL_SCREENING)
+        if (call && !inCall) {
+            inCall = true
+            stopWake()
+            stopAskers()
+            stopAllAudio()
+            speaking = false
+            afterSpeech = null
+            pendingCall = null
+            state = State.IDLE
+            HanaLive.post { mode = Mode.WAITING; talking = false; info = "En llamada…" }
+            updateNotification("En llamada: Hana espera en silencio")
+        } else if (!call && inCall) {
+            inCall = false
+            HanaLive.post { info = "" }
+            main.postDelayed({ if (!inCall && (state == State.IDLE || state == State.WAKE)) restartWake() }, 1_500)
+        }
+    }
+
+    // ---------------- Dormir ----------------
+    private fun isSleepCommand(text: String): Boolean =
+        Regex("^(?:oye )?(?:[a-z]+ )?(?:ya )?(?:duerme|duermete|a dormir|vete a dormir|ve a dormir|desactivate|apagate|descansa)(?: ya| por favor| porfa| un rato)?$")
+            .matches(AppLauncher.norm(text))
+
+    private fun sleepNow() {
+        followUp = false
+        pendingCall = null
+        stopWake()
+        stopAskers()
+        speakThen("[sonrojada] Está bien, me voy a dormir. Cuando me necesites, abre la app y tócame~") {
+            Store.wakeWord = false
+            bubble?.hide()
+            shutdownAll()
+            HanaLive.post { mode = Mode.OFF; info = ""; expression = Expr.BASE }
+            stopSelf()
+        }
     }
 
     // ---------------- Abrir apps ----------------
@@ -668,6 +788,7 @@ class HanaVoiceService : Service() {
             return
         }
         // Silencio largo: volvemos a esperar su nombre sin gastar cuota.
+        pendingCall = null
         disableHeadsetMic()
         followUp = false
         backToWake()
@@ -780,6 +901,25 @@ class HanaVoiceService : Service() {
 
     private fun handleQuestion(text: String) {
         disableHeadsetMic()
+        // ¿Respuesta a "¿Llamo a X?"
+        pendingCall?.let { pc ->
+            pendingCall = null
+            if (System.currentTimeMillis() < pc.until) {
+                when {
+                    isYes(text) -> { placeCall(pc.contact, pc.via); return }
+                    isNo(text) -> { followUp = false; speakThen("[normal] Listo, no llamo."); return }
+                }
+            }
+        }
+        if (isSleepCommand(text)) {
+            sleepNow()
+            return
+        }
+        val p = pack ?: Characters.active(this)
+        Calls.parse(text, listOf(p.name, p.wakePhrases.minByOrNull { it.length } ?: ""))?.let { (who, via) ->
+            handleCallCommand(who, via)
+            return
+        }
         if (isLockCommand(text)) {
             lockScreen()
             return
