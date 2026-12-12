@@ -39,14 +39,40 @@ object Store {
         get() = prefs.getBoolean("voice", true)
         set(v) = prefs.edit().putBoolean("voice", v).apply()
 
+    /** Después de responder, escucha una vez más sin necesidad de repetir su nombre. */
     var continuous: Boolean
-        get() = prefs.getBoolean("continuous", false)
-        set(v) = prefs.edit().putBoolean("continuous", v).apply()
+        get() = prefs.getBoolean("continuous2", true)
+        set(v) = prefs.edit().putBoolean("continuous2", v).apply()
+
+    var characterId: String
+        get() = prefs.getString("character", "hana") ?: "hana"
+        set(v) = prefs.edit().putString("character", v).apply()
+
+    var showCaption: Boolean
+        get() = prefs.getBoolean("caption", true)
+        set(v) = prefs.edit().putBoolean("caption", v).apply()
+
+    // ---------- Reconocer solo mi voz ----------
+    var voiceprint: String
+        get() = prefs.getString("voiceprint", "") ?: ""
+        set(v) = prefs.edit().putString("voiceprint", v).apply()
+
+    var verifyVoice: Boolean
+        get() = prefs.getBoolean("verify_voice", false)
+        set(v) = prefs.edit().putBoolean("verify_voice", v).apply()
+
+    var voiceThreshold: Float
+        get() = prefs.getFloat("voice_threshold", 0.50f)
+        set(v) = prefs.edit().putFloat("voice_threshold", v).apply()
+
+    var lastVoiceScore: Float
+        get() = prefs.getFloat("last_score", -1f)
+        set(v) = prefs.edit().putFloat("last_score", v).apply()
 
     /** Escuchar "Oye Hana" todo el tiempo (servicio manos libres). */
     var wakeWord: Boolean
-        get() = prefs.getBoolean("wake_word", false)
-        set(v) = prefs.edit().putBoolean("wake_word", v).apply()
+        get() = prefs.getBoolean("wake_word2", true)
+        set(v) = prefs.edit().putBoolean("wake_word2", v).apply()
 
     /** Mantener activo el micrófono del casco (Bluetooth) mientras espera "Oye Hana". */
     var helmetMicForWake: Boolean

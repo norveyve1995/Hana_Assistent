@@ -1,7 +1,11 @@
 package com.hana.asistente
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,18 +15,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -31,21 +38,33 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
 
 private val Rosa = Color(0xFFD94F8A)
 private val RosaClaro = Color(0xFFFFE0EC)
 private val Fondo = Color(0xFFFFF7FA)
 private val Gris = Color(0xFF8A7F85)
+private val Tinta = Color(0xFF3E2430)
 
 @Composable
 fun HanaTheme(content: @Composable () -> Unit) {
@@ -64,162 +83,189 @@ fun HanaTheme(content: @Composable () -> Unit) {
 
 @Composable
 fun HanaApp(a: MainActivity) {
-    var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("💬 Chat", "📅 Agenda", "📝 Notas", "⚙️ Ajustes")
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Fondo)
-            .safeDrawingPadding()
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(Rosa)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Hana 🌸", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            if (a.busy) Text("pensando…", color = Color.White, fontSize = 13.sp)
+    var screen by remember { mutableStateOf("avatar") }
+    BackHandler(enabled = screen != "avatar") {
+        screen = if (screen == "ajustes") "avatar" else "ajustes"
+    }
+    when (screen) {
+        "avatar" -> AvatarScreen(a) { screen = "ajustes" }
+        "agenda" -> SubScreen("Agenda", { screen = "ajustes" }) { AgendaList(a) }
+        "notas" -> SubScreen("Notas", { screen = "ajustes" }) { NotesList(a) }
+        else -> SubScreen("Ajustes", { screen = "avatar" }) {
+            SettingsScreen(a, openAgenda = { screen = "agenda" }, openNotes = { screen = "notas" })
         }
+    }
+}
 
-        Row(Modifier.fillMaxWidth().background(RosaClaro)) {
-            tabs.forEachIndexed { i, label ->
-                TextButton(onClick = { tab = i }, modifier = Modifier.weight(1f)) {
-                    Text(
-                        label,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal,
-                        color = if (tab == i) Rosa else Gris
-                    )
-                }
+// ======================= Avatar =======================
+
+private class LoadedPack(val images: Map<String, ImageBitmap>, val background: Color)
+
+@Composable
+fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val version = HanaLive.characterVersion
+    val pack = remember(version) { Characters.active(ctx) }
+    val loaded by produceState<LoadedPack?>(null, pack.id, version) {
+        value = withContext(Dispatchers.IO) {
+            var bg = Fondo
+            val map = LinkedHashMap<String, ImageBitmap>()
+            for ((key, path) in pack.images) {
+                val bmp = Characters.loadBitmap(ctx, path) ?: continue
+                if (key == Expr.BASE) bg = Color(bmp.getPixel(4, 4))
+                map[key] = bmp.asImageBitmap()
+            }
+            LoadedPack(map, bg)
+        }
+    }
+
+    var blink by remember { mutableStateOf(false) }
+    var mouthOpen by remember { mutableStateOf(false) }
+    val talking = HanaLive.talking
+
+    LaunchedEffect(pack.id) {
+        while (true) {
+            delay(Random.nextLong(2500, 6000))
+            if (!HanaLive.talking) {
+                blink = true
+                delay(140)
+                blink = false
             }
         }
-
-        when (tab) {
-            0 -> ChatScreen(a, Modifier.weight(1f))
-            1 -> AgendaScreen(a, Modifier.weight(1f))
-            2 -> NotesScreen(a, Modifier.weight(1f))
-            else -> SettingsScreen(a, Modifier.weight(1f))
+    }
+    LaunchedEffect(talking) {
+        mouthOpen = false
+        while (talking) {
+            delay(Random.nextLong(110, 230))
+            mouthOpen = !mouthOpen
         }
     }
-}
 
-// ---------------- Chat ----------------
-@Composable
-fun ChatScreen(a: MainActivity, modifier: Modifier) {
-    var input by remember { mutableStateOf("") }
-    val listState = rememberLazyListState()
-    val count = a.messages.size + if (a.busy) 1 else 0
-
-    LaunchedEffect(count) {
-        if (count > 0) listState.animateScrollToItem(count - 1)
+    val images = loaded?.images.orEmpty()
+    val expr = HanaLive.expression
+    // La boca y el parpadeo se animan sobre la expresión base (las imágenes coinciden entre sí).
+    val baseLike = expr == Expr.BASE || !images.containsKey(expr)
+    val key = when {
+        talking && mouthOpen && baseLike && images.containsKey(Expr.TALK) -> Expr.TALK
+        blink && baseLike && !talking && images.containsKey(Expr.BLINK) -> Expr.BLINK
+        images.containsKey(expr) -> expr
+        else -> Expr.BASE
     }
+    val img = images[key] ?: images[Expr.BASE] ?: images.values.firstOrNull()
 
-    Column(modifier.fillMaxWidth()) {
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
-            state = listState,
-            contentPadding = PaddingValues(vertical = 8.dp)
-        ) {
-            items(a.messages) { m -> Bubble(m) }
-            if (a.busy) item { Bubble(ChatMessage("hana", "…")) }
-        }
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Escríbele a Hana…") },
-                maxLines = 4
-            )
-            Spacer(Modifier.width(6.dp))
-            Button(
-                onClick = { a.sendTyped(input); input = "" },
-                enabled = !a.busy && input.isNotBlank(),
-                contentPadding = PaddingValues(horizontal = 14.dp)
-            ) { Text("➤") }
-            Spacer(Modifier.width(6.dp))
-            Button(
-                onClick = { a.listen() },
-                enabled = !a.busy,
-                contentPadding = PaddingValues(horizontal = 14.dp)
-            ) { Text("🎤") }
-        }
-    }
-}
-
-@Composable
-fun Bubble(m: ChatMessage) {
-    val mine = m.role == "user"
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(loaded?.background ?: Fondo)
     ) {
-        Surface(
-            color = if (mine) Rosa else RosaClaro,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.widthIn(max = 300.dp)
+        if (img != null) {
+            Image(
+                bitmap = img,
+                contentDescription = pack.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .padding(top = 8.dp, bottom = 72.dp)
+                    .clickable { a.listenNow() }
+            )
+        }
+
+        // Engranaje de ajustes
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .safeDrawingPadding()
+                .padding(12.dp)
+                .size(44.dp)
+                .background(Color.White.copy(alpha = 0.6f), CircleShape)
+                .clickable { onSettings() },
+            contentAlignment = Alignment.Center
+        ) { Text("⚙", fontSize = 22.sp, color = Tinta) }
+
+        // Subtítulo y estado
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .safeDrawingPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                m.text,
-                color = if (mine) Color.White else Color(0xFF3E0021),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            )
+            val caption = HanaLive.caption
+            if (Store.showCaption && caption.isNotBlank() && (HanaLive.mode == Mode.SPEAKING || talking)) {
+                Surface(color = Color.White.copy(alpha = 0.85f), shape = RoundedCornerShape(14.dp)) {
+                    Text(
+                        caption, color = Tinta, fontSize = 15.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 340.dp).padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            val wake = pack.wakeDisplay.firstOrNull() ?: "Oye ${pack.name}"
+            val status = when (HanaLive.mode) {
+                Mode.OFF -> "Dormida · toca a ${pack.name} para hablarle"
+                Mode.LOADING -> "Despertando…"
+                Mode.WAITING -> "Di \"$wake\""
+                Mode.LISTENING -> "Te escucho…"
+                Mode.THINKING -> "Pensando…"
+                Mode.SPEAKING -> ""
+                Mode.ENROLL -> HanaLive.info.ifBlank { "Registrando tu voz…" }
+            }
+            val extra = if (HanaLive.mode == Mode.WAITING) HanaLive.info else ""
+            if (status.isNotEmpty()) {
+                Surface(color = Color.White.copy(alpha = 0.7f), shape = RoundedCornerShape(50)) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val dot = when (HanaLive.mode) {
+                            Mode.LISTENING -> Color(0xFF2E9E5B)
+                            Mode.THINKING, Mode.LOADING -> Color(0xFFE0A33A)
+                            Mode.OFF -> Gris
+                            else -> Rosa
+                        }
+                        Box(Modifier.size(8.dp).background(dot, CircleShape))
+                        Spacer(Modifier.width(8.dp))
+                        Text(status, color = Tinta, fontSize = 13.sp)
+                    }
+                }
+            }
+            if (extra.isNotBlank()) {
+                Text(extra, color = Gris, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
         }
     }
 }
 
-// ---------------- Agenda ----------------
+// ======================= Pantallas secundarias =======================
+
 @Composable
-fun AgendaScreen(a: MainActivity, modifier: Modifier) {
-    val tick = a.tick
-    val all = remember(tick) { Store.reminders().sortedBy { it.triggerAt } }
-    val pending = all.filter { !it.done }
-    val past = all.filter { it.done }.takeLast(10).reversed()
-
-    LazyColumn(modifier.fillMaxWidth().padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-        item { SectionTitle("Próximos") }
-        if (pending.isEmpty()) item {
-            Text("No tienes nada pendiente. Dile a Hana, por ejemplo: \"recuérdame pagar el SOAT el viernes a las 9 am\".", color = Gris)
+fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Fondo).safeDrawingPadding()) {
+        Row(
+            Modifier.fillMaxWidth().background(Rosa).padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onBack) { Text("←", color = Color.White, fontSize = 22.sp) }
+            Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
-        items(pending) { r -> ItemRow(r.text, HanaBrain.short(r.triggerAt), faded = false) { a.deleteReminder(r.id) } }
-        if (past.isNotEmpty()) {
-            item { Spacer(Modifier.height(16.dp)); SectionTitle("Ya pasaron") }
-            items(past) { r -> ItemRow(r.text, HanaBrain.short(r.triggerAt), faded = true) { a.deleteReminder(r.id) } }
-        }
-    }
-}
-
-// ---------------- Notas ----------------
-@Composable
-fun NotesScreen(a: MainActivity, modifier: Modifier) {
-    val tick = a.tick
-    val notes = remember(tick) { Store.notes().reversed() }
-    var input by remember { mutableStateOf("") }
-
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input, onValueChange = { input = it },
-                modifier = Modifier.weight(1f), placeholder = { Text("Nota rápida…") }, maxLines = 3
-            )
-            Spacer(Modifier.width(6.dp))
-            Button(onClick = { a.addNote(input); input = "" }, enabled = input.isNotBlank()) { Text("Guardar") }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            if (notes.isEmpty()) item { Text("Aún no hay notas. También puedes decirle a Hana: \"anota que...\"", color = Gris) }
-            items(notes) { n -> ItemRow(n.text, HanaBrain.short(n.createdAt), faded = false) { a.deleteNote(n.id) } }
-        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
 
 @Composable
 fun SectionTitle(text: String) {
-    Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Rosa, modifier = Modifier.padding(bottom = 6.dp))
+    Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Rosa, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
+}
+
+@Composable
+fun Hint(text: String) {
+    Text(text, color = Gris, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
+}
+
+@Composable
+fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), color = if (enabled) Color.Unspecified else Gris)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
 }
 
 @Composable
@@ -239,96 +285,149 @@ fun ItemRow(title: String, subtitle: String, faded: Boolean, onDelete: () -> Uni
     }
 }
 
-// ---------------- Ajustes ----------------
 @Composable
-fun SettingsScreen(a: MainActivity, modifier: Modifier) {
-    var key by remember { mutableStateOf(Store.apiKey) }
-    var model by remember { mutableStateOf(Store.model) }
-    var name by remember { mutableStateOf(Store.userName) }
-    var voice by remember { mutableStateOf(Store.voiceEnabled) }
-    var continuous by remember { mutableStateOf(Store.continuous) }
+fun AgendaList(a: MainActivity) {
     val tick = a.tick
-    val canExact = remember(tick) { ReminderScheduler.canExact(a) }
+    val all = remember(tick) { Store.reminders().sortedBy { it.triggerAt } }
+    val pending = all.filter { !it.done }
+    val past = all.filter { it.done }.takeLast(10).reversed()
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+        if (pending.isEmpty()) item { Hint("No tienes nada pendiente. Dile a Hana: \"recuérdame pagar el SOAT el viernes a las 9\".") }
+        items(pending) { r -> ItemRow(r.text, HanaBrain.short(r.triggerAt), faded = false) { a.deleteReminder(r.id) } }
+        if (past.isNotEmpty()) {
+            item { SectionTitle("Ya pasaron") }
+            items(past) { r -> ItemRow(r.text, HanaBrain.short(r.triggerAt), faded = true) { a.deleteReminder(r.id) } }
+        }
+    }
+}
+
+@Composable
+fun NotesList(a: MainActivity) {
+    val tick = a.tick
+    val notes = remember(tick) { Store.notes().reversed() }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+        if (notes.isEmpty()) item { Hint("Aún no hay notas. Dile a Hana: \"anota que tengo que comprar aceite para la moto\".") }
+        items(notes) { n -> ItemRow(n.text, HanaBrain.short(n.createdAt), faded = false) { a.deleteNote(n.id) } }
+    }
+}
+
+// ======================= Ajustes =======================
+
+@Composable
+fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Unit) {
+    val ctx = LocalContext.current
+    val tick = a.tick
+    val charVersion = HanaLive.characterVersion
+    val voiceVersion = HanaLive.voiceVersion
+    val packs = remember(tick, charVersion) { Characters.all(ctx) }
+    val activeId = remember(tick, charVersion) { Characters.active(ctx).id }
 
     Column(
-        modifier
-            .fillMaxWidth()
+        Modifier
+            .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
+        // ---------- Personaje ----------
+        SectionTitle("Personaje")
+        packs.forEach { p ->
+            Surface(
+                color = if (p.id == activeId) RosaClaro else Color.White,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { a.selectCharacter(p.id) }
+            ) {
+                Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = p.id == activeId, onClick = { a.selectCharacter(p.id) })
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, fontWeight = FontWeight.Bold, color = Tinta)
+                        Text(
+                            "${p.images.size} expresiones · se activa con: ${p.wakeDisplay.joinToString(", ")}",
+                            fontSize = 12.sp, color = Gris
+                        )
+                    }
+                    if (!p.builtIn) TextButton(onClick = { a.deleteCharacter(p.id) }) { Text("Borrar", color = Gris) }
+                }
+            }
+        }
+        OutlinedButton(onClick = { a.pickCharacterZip() }, modifier = Modifier.padding(top = 6.dp)) { Text("Agregar personaje (.zip)") }
+        Hint("El zip lleva las imágenes de las expresiones. Hana reconoce cada una por el nombre del archivo: sonrisa/dulce (base), parpadeando, abriendo_boca, sonrojada, enojada, reganando, avergonzada, sorprendida, pensando, triste, feliz. Las de parpadear y hablar deben tener la misma pose que la base.")
+
+        // ---------- Solo mi voz ----------
+        SectionTitle("Responder solo a mi voz")
+        val hasPrint = remember(voiceVersion, tick) { VoiceId.saved() != null }
+        var verify by remember(voiceVersion, tick) { mutableStateOf(Store.verifyVoice) }
+        var threshold by remember { mutableFloatStateOf(Store.voiceThreshold) }
+        val lastScore = remember(voiceVersion, tick) { Store.lastVoiceScore }
+        Hint(
+            if (hasPrint) "Tu voz está registrada." else
+                "Registra tu voz para que Hana solo te responda a ti (y no gaste la cuota de Gemini con otras personas)."
+        )
+        Button(onClick = { a.enrollVoice() }) { Text(if (hasPrint) "Volver a registrar mi voz" else "Registrar mi voz") }
+        SwitchRow("Responder solo a mi voz", verify && hasPrint, enabled = hasPrint) {
+            verify = it; Store.verifyVoice = it
+        }
+        Text("Exigencia: %.2f".format(threshold), color = Tinta, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        Slider(
+            value = threshold,
+            onValueChange = { threshold = it },
+            onValueChangeFinished = { Store.voiceThreshold = threshold },
+            valueRange = 0.20f..0.90f
+        )
+        Hint(
+            (if (lastScore >= 0f) "Última vez que la llamaste: parecido %.2f. ".format(lastScore) else "") +
+                "Si no te responde a ti, baja la exigencia; si responde a otras personas, súbela."
+        )
+        if (hasPrint) TextButton(onClick = { VoiceId.clear(); HanaLive.voiceVersion++ }) { Text("Borrar mi voz registrada", color = Gris) }
+
+        // ---------- Escucha ----------
+        SectionTitle("Escucha")
+        val wakeOn = remember(tick) { Store.wakeWord }
+        var helmet by remember { mutableStateOf(Store.helmetMicForWake) }
+        var follow by remember { mutableStateOf(Store.continuous) }
+        var caption by remember { mutableStateOf(Store.showCaption) }
+        SwitchRow("Hana despierta (escucha su nombre)", wakeOn) { a.setWakeWord(it) }
+        SwitchRow("Seguir conversando sin repetir su nombre", follow) { follow = it; Store.continuous = it }
+        SwitchRow("Usar el micrófono del casco mientras espera su nombre", helmet) { helmet = it; a.setHelmetMic(it) }
+        Hint("Con el micrófono del casco activo todo el tiempo, la música por el intercomunicador se oye como llamada. Apagado, Hana usa el micrófono del casco solo mientras te escucha.")
+        SwitchRow("Mostrar subtítulos", caption) { caption = it; Store.showCaption = it }
+        OutlinedButton(onClick = { a.testVoice() }) { Text("Probar voz") }
+        Hint("Botón del casco (Q58 Max): toca dos veces el botón de asistente. Si el celular pregunta con qué app, elige Hana → Siempre.")
+        OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
+
+        // ---------- Cerebro ----------
         SectionTitle("Cerebro (Gemini)")
+        var key by remember { mutableStateOf(Store.apiKey) }
+        var model by remember { mutableStateOf(Store.model) }
+        var name by remember { mutableStateOf(Store.userName) }
         OutlinedTextField(
             value = key, onValueChange = { key = it }, label = { Text("API key de Gemini") },
             visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth()
         )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = model, onValueChange = { model = it }, label = { Text("Modelo") },
-            singleLine = true, modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = name, onValueChange = { name = it }, label = { Text("¿Cómo te llama Hana?") },
-            singleLine = true, modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Modelo") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("¿Cómo te llama?") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(6.dp))
         Button(onClick = {
             Store.apiKey = key; Store.model = model; Store.userName = name
             model = Store.model
             android.widget.Toast.makeText(a, "Guardado 🌸", android.widget.Toast.LENGTH_SHORT).show()
         }) { Text("Guardar") }
 
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("Voz")
-        SwitchRow("Hana habla en voz alta", voice) { voice = it; Store.voiceEnabled = it }
-        SwitchRow("Conversación continua (vuelve a escuchar después de responder)", continuous) {
-            continuous = it; Store.continuous = it
+        // ---------- Agenda y notas ----------
+        SectionTitle("Agenda y notas")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = openAgenda) { Text("Ver agenda") }
+            OutlinedButton(onClick = openNotes) { Text("Ver notas") }
         }
-        OutlinedButton(onClick = { a.speak("¡Hola! Así suena mi voz. ¿Te gusta?", "test") }) { Text("Probar voz") }
-
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("Manos libres (moto) 🏍️")
-        val wakeOn = remember(tick) { Store.wakeWord }
-        var helmet by remember { mutableStateOf(Store.helmetMicForWake) }
-        SwitchRow("Escuchar \"Oye Hana\" todo el tiempo", wakeOn) { a.setWakeWord(it) }
-        SwitchRow("Usar el micrófono del casco para \"Oye Hana\"", helmet) {
-            helmet = it; a.setHelmetMic(it)
-        }
-        Text(
-            "Con el micrófono del casco activo todo el tiempo, la música por el intercomunicador se oye como una llamada. Si te molesta, déjalo apagado y usa el botón del casco: Hana usará el micrófono del casco solo cuando te esté escuchando.",
-            color = Gris, fontSize = 13.sp
-        )
-        OutlinedButton(onClick = { a.listenHandsFree() }) { Text("Probar: que Hana me escuche ahora") }
-        Text(
-            "Botón del casco: mantén presionado el botón de asistente de tu intercomunicador. Si el celular pregunta qué app usar, elige Hana y \"Siempre\". También puedes elegir a Hana como asistente digital del celular:",
-            color = Gris, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
-        )
-        OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
-
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("Recordatorios")
+        val canExact = remember(tick) { ReminderScheduler.canExact(a) }
         if (!canExact) {
-            Text("Para que los recordatorios suenen a la hora exacta, permite las alarmas exactas.", color = Gris)
+            Hint("Para que los recordatorios suenen a la hora exacta, permite las alarmas exactas.")
             OutlinedButton(onClick = { a.openExactAlarmSettings() }) { Text("Permitir alarmas exactas") }
-        } else {
-            Text("Alarmas exactas: activadas ✓", color = Gris)
         }
-        Text(
-            "En Xiaomi: abre los ajustes de la app y activa \"Inicio automático\", pon Ahorro de batería en \"Sin restricciones\" y permite notificaciones flotantes y en pantalla de bloqueo.",
-            color = Gris, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
-        )
+        Hint("En Xiaomi: en los ajustes de la app activa \"Inicio automático\" y pon Ahorro de batería en \"Sin restricciones\".")
         OutlinedButton(onClick = { a.openAppSettings() }) { Text("Abrir ajustes de la app") }
-
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("Conversación")
-        OutlinedButton(onClick = { a.clearChat() }) { Text("Borrar conversación") }
-    }
-}
-
-@Composable
-fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        TextButton(onClick = { a.clearHistory() }) { Text("Borrar historial de conversación", color = Gris) }
+        Spacer(Modifier.height(32.dp))
     }
 }

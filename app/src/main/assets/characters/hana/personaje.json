@@ -1,0 +1,15 @@
+{
+  "nombre": "Hana",
+  "palabras_activacion": [
+    "Oye Hana",
+    "Hana-san",
+    "Hana"
+  ],
+  "palabras_vosk": [
+    "oye ana",
+    "ana san",
+    "hola ana",
+    "ana"
+  ],
+  "tono_voz": 1.3
+}

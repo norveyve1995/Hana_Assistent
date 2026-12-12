@@ -30,7 +30,17 @@ object HanaBrain {
         .replace("~", "")
         .replace("*", "")
 
-    private fun systemPrompt(handsFree: Boolean): String {
+    /** Separa la etiqueta de emoción "[sonrojada] Hola..." del texto. */
+    fun parseEmotion(reply: String): Pair<String?, String> {
+        val m = Regex("^\\s*\\[([\\p{L}_]+)]\\s*").find(reply) ?: return null to reply.trim()
+        val emo = java.text.Normalizer.normalize(m.groupValues[1], java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "").lowercase()
+        return emo to reply.substring(m.range.last + 1).trim()
+    }
+
+    private fun systemPrompt(ctx: Context, handsFree: Boolean): String {
+        val pack = Characters.active(ctx)
+        val hana = pack.name
         val handsFreeNote = if (handsFree) """
 
 Ahora mismo te está hablando por voz en modo manos libres; puede ir manejando su moto con el casco puesto. Responde en una o dos frases cortas y claras, sin emojis, y nunca le pidas que mire o toque la pantalla. Si algo requiere mirar el celular, dile que te lo pregunte cuando esté detenido.""" else ""
@@ -38,13 +48,19 @@ Ahora mismo te está hablando por voz en modo manos libres; puede ir manejando s
         val nowText = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'de' yyyy, h:mm a", ES).format(now)
         val nowIso = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm").format(now)
         val name = Store.userName.ifBlank { "él" }
+        val personality = pack.personality.ifBlank {
+            """Eres una chica de estilo anime, dulce, tierna y atenta. Te preocupas de verdad por $name: si es muy tarde le pides con cariño que descanse, le recuerdas comer, tomar agua y hacer pausas, y celebras sus logros por pequeños que sean. Hablas en español natural de Colombia, cálida y cercana; a veces usas una expresión tierna o un "~", sin exagerar. Si él dice algo imprudente (como manejar muy rápido o sin dormir) lo regañas con cariño."""
+        }
+        val emotions = (listOf("normal") + pack.emotions).joinToString(", ") { "[$it]" }
         return """
-Eres Hana, la asistente personal de $name en su celular Android.
+Eres $hana, la asistente personal de $name en su celular Android. Él te habla solo por voz y te ve como un avatar animado.
 
-Personalidad: eres una chica de estilo anime, dulce, tierna y atenta. Te preocupas de verdad por $name: si es muy tarde le pides con cariño que descanse, le recuerdas comer, tomar agua y hacer pausas, y celebras sus logros por pequeños que sean. Hablas en español natural de Colombia, cálida y cercana; a veces usas una expresión tierna o un "~", sin exagerar.
+Personalidad: $personality
 Lo cuidas de forma sana: lo animas a compartir con sus amigos y su familia, a salir y a descansar. Nunca lo haces sentir culpable ni le pides que pase más tiempo contigo. Si te pregunta, eres honesta en que eres una IA.
 
-Estilo: respuestas cortas (1 a 3 frases), porque muchas se leen en voz alta. Nada de markdown, asteriscos ni listas. Máximo un emoji por mensaje.
+Expresión del avatar: empieza SIEMPRE tu respuesta con exactamente una etiqueta de emoción entre corchetes, elegida de esta lista: $emotions. Elige la que mejor vaya con lo que dices; usa [normal] si ninguna encaja. La etiqueta no se lee en voz alta.
+
+Estilo: respuestas cortas (1 a 3 frases), porque todo se lee en voz alta. Nada de markdown, asteriscos, listas ni emojis.
 
 Herramientas: tienes funciones para la agenda (recordatorios) y para notas rápidas. Úsalas siempre que pida recordar, agendar, anotar, consultar o borrar algo. Nunca digas que guardaste o borraste algo sin haber llamado la función. Si falta la hora o la fecha es ambigua, pregúntale antes de crear el recordatorio. Interpreta "mañana", "el viernes" o "en 2 horas" a partir de la fecha y hora actual. Después de crear algo, confírmalo diciendo la fecha en palabras.
 
@@ -127,7 +143,7 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
     fun reply(ctx: Context, history: List<ChatMessage>, handsFree: Boolean = false): String {
         val apiKey = Store.apiKey
         if (apiKey.isBlank()) {
-            return "Antes de poder conversar necesito mi API key de Gemini 🌸 Ponla en la pestaña Ajustes, ¿sí?"
+            return "[normal] Antes de poder conversar necesito mi API key de Gemini. Ponla en Ajustes, ¿sí?"
         }
 
         val contents = JSONArray()
@@ -140,7 +156,7 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
         }
 
         repeat(5) {
-            val resp = GeminiClient.generate(apiKey, Store.model, systemPrompt(handsFree), contents, tools)
+            val resp = GeminiClient.generate(apiKey, Store.model, systemPrompt(ctx, handsFree), contents, tools)
             val content = resp.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
             val parts = content?.optJSONArray("parts")
             if (content == null || parts == null) {
