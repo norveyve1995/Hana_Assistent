@@ -28,6 +28,16 @@
         </intent>
         <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.whatsapp" />
+        <package android:name="com.spotify.music" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="deezer.android.app" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.amazon.mp3" />
+        <package android:name="com.miui.player" />
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
         <package android:name="com.whatsapp.w4b" />
         <!-- Para poder abrir tus apps por voz -->
         <intent>

@@ -444,6 +444,24 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         Hint("Botón del casco (Q58 Max): toca dos veces el botón de asistente. Si el celular pregunta con qué app, elige Hana → Siempre.")
         OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
 
+        // ---------- Música ----------
+        SectionTitle("Música")
+        val musicApps = remember(tick) { MusicControl.installed(ctx) }
+        var musicApp by remember { mutableStateOf(Store.musicApp) }
+        Hint("Di \"reproduce música\", \"pon Karol G en Spotify\", \"pausa\", \"siguiente\", \"anterior\", \"sube el volumen\". Suena por el casco si está conectado.")
+        if (musicApps.isEmpty()) {
+            Hint("No encontré apps de música instaladas (Spotify, YouTube Music, Deezer…).")
+        } else {
+            Text("App de música:", color = Tinta, fontSize = 14.sp)
+            musicApps.forEachIndexed { i, (pkg, label) ->
+                val selected = musicApp == pkg || (musicApp.isEmpty() && i == 0)
+                Row(Modifier.fillMaxWidth().clickable { musicApp = pkg; Store.musicApp = pkg }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selected, onClick = { musicApp = pkg; Store.musicApp = pkg })
+                    Text(label, color = Tinta)
+                }
+            }
+        }
+
         // ---------- Llamadas ----------
         SectionTitle("Llamadas por voz")
         val callsOk = remember(tick) { a.hasCallPermissions() }

@@ -44,6 +44,11 @@ object Store {
         get() = prefs.getBoolean("continuous2", true)
         set(v) = prefs.edit().putBoolean("continuous2", v).apply()
 
+    /** App de música preferida (paquete). Vacío = la primera instalada. */
+    var musicApp: String
+        get() = prefs.getString("music_app", "") ?: ""
+        set(v) = prefs.edit().putString("music_app", v).apply()
+
     /** Preguntar "¿Llamo a X?" antes de llamar. */
     var confirmCalls: Boolean
         get() = prefs.getBoolean("confirm_calls", true)

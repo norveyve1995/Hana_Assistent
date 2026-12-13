@@ -32,6 +32,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -107,6 +108,7 @@ class HanaVoiceService : Service() {
     /** Hasta cuándo seguimos escuchando sin pedir "Oye Hana" (ventana de conversación). */
     private var listenUntil = 0L
     private var bubble: FloatingHana? = null
+    private var musicStartedAt = 0L
 
     private data class PendingCall(val contact: Calls.Contact, val via: Calls.Via, val until: Long)
     private var pendingCall: PendingCall? = null
@@ -260,7 +262,9 @@ class HanaVoiceService : Service() {
             return
         }
         state = State.WAKE
-        if (Store.helmetMicForWake) enableHeadsetMic() else disableHeadsetMic()
+        // Con música sonando no activamos el micrófono del casco: la música saldría con calidad de llamada.
+        val musicOn = audio.isMusicActive || System.currentTimeMillis() - musicStartedAt < 15_000
+        if (Store.helmetMicForWake && !musicOn) enableHeadsetMic() else disableHeadsetMic()
         if (startVosk()) {
             val p = pack ?: Characters.active(this)
             HanaLive.post { mode = Mode.WAITING; info = "" }
@@ -437,6 +441,59 @@ class HanaVoiceService : Service() {
             HanaLive.post { mode = Mode.OFF; info = ""; expression = Expr.BASE }
             stopSelf()
         }
+    }
+
+    // ---------------- Música ----------------
+    private fun handleMusic(cmd: MusicControl.Cmd) {
+        followUp = false
+        // Soltamos el micrófono del casco para que la música vuelva a sonar en alta calidad por el casco.
+        disableHeadsetMic()
+        when (cmd) {
+            MusicControl.Cmd.Pause -> {
+                MusicControl.key(this, KeyEvent.KEYCODE_MEDIA_PAUSE)
+                speakThen("[normal] Listo, pausé la música.")
+            }
+            MusicControl.Cmd.Next -> { MusicControl.key(this, KeyEvent.KEYCODE_MEDIA_NEXT); quietDone() }
+            MusicControl.Cmd.Previous -> { MusicControl.key(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS); quietDone() }
+            MusicControl.Cmd.VolumeUp -> { MusicControl.volume(this, true); quietDone() }
+            MusicControl.Cmd.VolumeDown -> { MusicControl.volume(this, false); quietDone() }
+            MusicControl.Cmd.Play -> speakThen("[feliz] ¡Dale, música!") {
+                musicStartedAt = System.currentTimeMillis()
+                MusicControl.key(this, KeyEvent.KEYCODE_MEDIA_PLAY)
+                // Si no había nada en pausa, abrimos la app de música para que empiece a sonar.
+                main.postDelayed({
+                    if (!MusicControl.isPlaying(this)) {
+                        if (!MusicControl.playSearch(this, "", null)) {
+                            speakThen("[triste] No encontré una app de música. Instala Spotify o YouTube Music.")
+                            return@postDelayed
+                        }
+                    }
+                }, 1_500)
+                state = State.IDLE
+                restartWake()
+            }
+            is MusicControl.Cmd.PlayQuery -> {
+                val app = MusicControl.nameOf(cmd.pkg ?: MusicControl.preferred(this))
+                speakThen("[feliz] Poniendo ${cmd.query} en $app~") {
+                    musicStartedAt = System.currentTimeMillis()
+                    if (isLocked()) HanaLive.post { onHide?.invoke() }
+                    if (MusicControl.playSearch(this, cmd.query, cmd.pkg)) {
+                        state = State.IDLE
+                        restartWake()
+                    } else {
+                        speakThen("[triste] No encontré una app de música. Instala Spotify o YouTube Music.")
+                    }
+                }
+            }
+        }
+    }
+
+    /** Para órdenes rápidas (siguiente, volumen): un pitido y a seguir escuchando, sin hablar encima de la música. */
+    private fun quietDone() {
+        beep()
+        state = State.IDLE
+        HanaLive.post { mode = Mode.WAITING; expression = Expr.BASE }
+        restartWake()
     }
 
     // ---------------- Abrir apps ----------------
@@ -926,6 +983,10 @@ class HanaVoiceService : Service() {
         }
         if (isListenCommand(text)) {
             identifySound(text)
+            return
+        }
+        MusicControl.parse(text, listOf(p.name, p.wakePhrases.minByOrNull { it.length } ?: ""))?.let { cmd ->
+            handleMusic(cmd)
             return
         }
         AppLauncher.parseOpenCommand(text)?.let { name ->

@@ -94,6 +94,10 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
         .put(fn("listar_notas", "Lista las notas guardadas, con su id."))
         .put(fn("abrir_app", "Abre una aplicación instalada en el celular (WhatsApp, Spotify, Waze, cámara, etc.).",
             Triple("nombre", "STRING", "Nombre de la app tal como lo dijo el usuario")))
+        .put(fn("reproducir_musica", "Reproduce música en la app de música del celular (suena por el casco o audífonos si están conectados). Usa una búsqueda vacía para reanudar o poner cualquier música.",
+            Triple("busqueda", "STRING", "Canción, artista, género o playlist; vacío para reanudar")))
+        .put(fn("controlar_musica", "Controla la música que está sonando.",
+            Triple("accion", "STRING", "Una de: pausa, reanudar, siguiente, anterior, subir_volumen, bajar_volumen")))
         .put(fn("borrar_nota", "Borra una nota por su id (usa listar_notas para saber el id).",
             Triple("id", "INTEGER", "Id de la nota")))
 
@@ -135,6 +139,27 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
                 JSONObject().put("notas", arr)
             }
             "borrar_nota" -> JSONObject().put("ok", Store.deleteNote(args.optLong("id", -1)))
+            "reproducir_musica" -> {
+                val q = args.optString("busqueda").trim()
+                val ok = if (q.isEmpty()) {
+                    MusicControl.key(ctx, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+                    Thread.sleep(1200)
+                    MusicControl.isPlaying(ctx) || MusicControl.playSearch(ctx, "", null)
+                } else MusicControl.playSearch(ctx, q, null)
+                if (ok) JSONObject().put("ok", true).put("app", MusicControl.nameOf(MusicControl.preferred(ctx)))
+                else JSONObject().put("error", "No hay una app de música instalada que acepte la búsqueda.")
+            }
+            "controlar_musica" -> {
+                when (args.optString("accion")) {
+                    "pausa" -> MusicControl.key(ctx, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+                    "reanudar" -> MusicControl.key(ctx, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+                    "siguiente" -> MusicControl.key(ctx, android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+                    "anterior" -> MusicControl.key(ctx, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                    "subir_volumen" -> MusicControl.volume(ctx, true)
+                    "bajar_volumen" -> MusicControl.volume(ctx, false)
+                }
+                JSONObject().put("ok", true)
+            }
             "abrir_app" -> {
                 val app = AppLauncher.find(ctx, args.optString("nombre"))
                 when {
