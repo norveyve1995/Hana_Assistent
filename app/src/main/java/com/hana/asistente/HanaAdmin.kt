@@ -31,7 +31,7 @@ class HanaAdmin : DeviceAdminReceiver() {
                 .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component(ctx))
                 .putExtra(
                     DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "Hana solo usará este permiso para bloquear la pantalla cuando se lo pidas por voz."
+                    "Nova solo usará este permiso para bloquear la pantalla cuando se lo pidas por voz."
                 )
 
         fun disable(ctx: Context) {

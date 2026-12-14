@@ -304,7 +304,7 @@ fun AgendaList(a: MainActivity) {
     val pending = all.filter { !it.done }
     val past = all.filter { it.done }.takeLast(10).reversed()
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-        if (pending.isEmpty()) item { Hint("No tienes nada pendiente. Dile a Hana: \"recuérdame pagar el SOAT el viernes a las 9\".") }
+        if (pending.isEmpty()) item { Hint("No tienes nada pendiente. Dile a Nova: \"recuérdame pagar el SOAT el viernes a las 9\".") }
         items(pending) { r -> ItemRow(r.text, HanaBrain.short(r.triggerAt), faded = false) { a.deleteReminder(r.id) } }
         if (past.isNotEmpty()) {
             item { SectionTitle("Ya pasaron") }
@@ -318,7 +318,7 @@ fun NotesList(a: MainActivity) {
     val tick = a.tick
     val notes = remember(tick) { Store.notes().reversed() }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-        if (notes.isEmpty()) item { Hint("Aún no hay notas. Dile a Hana: \"anota que tengo que comprar aceite para la moto\".") }
+        if (notes.isEmpty()) item { Hint("Aún no hay notas. Dile a Nova: \"anota que tengo que comprar aceite para la moto\".") }
         items(notes) { n -> ItemRow(n.text, HanaBrain.short(n.createdAt), faded = false) { a.deleteNote(n.id) } }
     }
 }
@@ -362,7 +362,7 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
             }
         }
         OutlinedButton(onClick = { a.pickCharacterZip() }, modifier = Modifier.padding(top = 6.dp)) { Text("Agregar personaje (.zip)") }
-        Hint("El zip lleva las imágenes de las expresiones. Hana reconoce cada una por el nombre del archivo: sonrisa/dulce (base), parpadeando, abriendo_boca, sonrojada, enojada, reganando, avergonzada, sorprendida, pensando, triste, feliz. Las de parpadear y hablar deben tener la misma pose que la base.")
+        Hint("El zip lleva las imágenes de las expresiones. Nova reconoce cada una por el nombre del archivo: sonrisa/dulce (base), parpadeando, abriendo_boca, sonrojada, enojada, reganando, avergonzada, sorprendida, pensando, triste, feliz. Las de parpadear y hablar deben tener la misma pose que la base.")
 
         // ---------- Voz ----------
         val activePack = remember(tick, charVersion) { Characters.active(ctx) }
@@ -397,7 +397,7 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
             label = { Text("Modelo de voz de Gemini") }, singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
         )
-        Hint("Las voces de Gemini hacen una llamada extra por cada respuesta (gastan más cuota y tardan un poco más). Si fallan, Hana usa la voz del celular y te avisa abajo en la pantalla.")
+        Hint("Las voces de Gemini hacen una llamada extra por cada respuesta (gastan más cuota y tardan un poco más). Si fallan, Nova usa la voz del celular y te avisa abajo en la pantalla.")
 
         // ---------- Solo mi voz ----------
         SectionTitle("Responder solo a mi voz")
@@ -407,7 +407,7 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         val lastScore = remember(voiceVersion, tick) { Store.lastVoiceScore }
         Hint(
             if (hasPrint) "Tu voz está registrada." else
-                "Registra tu voz para que Hana solo te responda a ti (y no gaste la cuota de Gemini con otras personas)."
+                "Registra tu voz para que Nova solo te responda a ti (y no gaste la cuota de Gemini con otras personas)."
         )
         Button(onClick = { a.enrollVoice() }) { Text(if (hasPrint) "Volver a registrar mi voz" else "Registrar mi voz") }
         SwitchRow("Responder solo a mi voz", verify && hasPrint, enabled = hasPrint) {
@@ -432,16 +432,16 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         var helmet by remember { mutableStateOf(Store.helmetMicForWake) }
         var follow by remember { mutableStateOf(Store.continuous) }
         var caption by remember { mutableStateOf(Store.showCaption) }
-        SwitchRow("Hana despierta (escucha su nombre)", wakeOn) { a.setWakeWord(it) }
+        SwitchRow("Nova despierta (escucha su nombre)", wakeOn) { a.setWakeWord(it) }
         SwitchRow("Seguir conversando sin repetir su nombre", follow) { follow = it; Store.continuous = it }
         var window by remember { mutableFloatStateOf(Store.listenWindowSec) }
         Text("Tiempo que te sigue escuchando: %.0f s".format(window), color = Tinta, fontSize = 14.sp)
         Slider(value = window, onValueChange = { window = it }, onValueChangeFinished = { Store.listenWindowSec = window }, valueRange = 5f..30f)
-        Hint("Después de \"Dime…\" o de cada respuesta, Hana espera este tiempo a que hables. Di \"gracias\" o \"eso es todo\" para terminar la conversación.")
+        Hint("Después de \"Dime…\" o de cada respuesta, Nova espera este tiempo a que hables. Di \"gracias\" o \"eso es todo\" para terminar la conversación.")
         SwitchRow("Usar el micrófono del casco mientras espera su nombre", helmet) { helmet = it; a.setHelmetMic(it) }
-        Hint("Con el micrófono del casco activo todo el tiempo, la música por el intercomunicador se oye como llamada. Apagado, Hana usa el micrófono del casco solo mientras te escucha.")
+        Hint("Con el micrófono del casco activo todo el tiempo, la música por el intercomunicador se oye como llamada. Apagado, Nova usa el micrófono del casco solo mientras te escucha.")
         SwitchRow("Mostrar subtítulos", caption) { caption = it; Store.showCaption = it }
-        Hint("Botón del casco (Q58 Max): toca dos veces el botón de asistente. Si el celular pregunta con qué app, elige Hana → Siempre.")
+        Hint("Botón del casco (Q58 Max): toca dos veces el botón de asistente. Si el celular pregunta con qué app, elige Nova → Siempre.")
         OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
 
         // ---------- Música ----------
@@ -470,10 +470,10 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         if (callsOk) Text("✓ Permisos listos", color = Color(0xFF2E9E5B), fontWeight = FontWeight.Bold)
         else OutlinedButton(onClick = { a.requestCallPermissions() }) { Text("Permitir contactos y llamadas") }
         SwitchRow("Preguntar \"¿Llamo a…?\" antes de llamar", confirmCalls) { confirmCalls = it; Store.confirmCalls = it }
-        Hint("Si lo apagas, Hana llama de una cuando el nombre es claro; si hay dudas, igual te pregunta.")
+        Hint("Si lo apagas, Nova llama de una cuando el nombre es claro; si hay dudas, igual te pregunta.")
 
         // ---------- Hana flotante ----------
-        SectionTitle("Hana flotante")
+        SectionTitle("Nova flotante")
         var bubbleOn by remember(tick) { mutableStateOf(Store.bubble && a.canDrawOverlays()) }
         var bubbleSize by remember { mutableFloatStateOf(Store.bubbleSizeDp) }
         SwitchRow("Mostrar a ${activePack.name} flotando sobre otras apps", bubbleOn) { bubbleOn = it; a.setBubble(it) }
@@ -494,7 +494,7 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         Hint("Si llevas el celular en el bolsillo, apaga la segunda opción para que la pantalla no se encienda sola.")
         val overlayOk = remember(tick) { a.canDrawOverlays() }
         val fullOk = remember(tick) { a.canFullScreen() }
-        Hint("Para que Android deje aparecer a Hana estando en otra app, dale estos permisos:")
+        Hint("Para que Android deje aparecer a Nova estando en otra app, dale estos permisos:")
         OutlinedButton(onClick = { a.openOverlaySettings() }) { Text((if (overlayOk) "✓ " else "") + "Mostrar sobre otras apps") }
         OutlinedButton(onClick = { a.openXiaomiPermissions() }) { Text("Permisos de Xiaomi") }
         Hint("En \"Permisos de Xiaomi\" activa \"Mostrar ventanas emergentes mientras se ejecuta en segundo plano\" y \"Mostrar en pantalla de bloqueo\".")
@@ -503,7 +503,7 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         // ---------- Bloquear pantalla ----------
         SectionTitle("Bloquear pantalla por voz")
         val lockOk = remember(tick) { a.isLockVoiceOn() }
-        Hint("Di \"Hana, bloqueo\" o \"Bloquea la pantalla\". Funciona sin internet y no gasta cuota.")
+        Hint("Di \"Nova, bloqueo\" o \"Bloquea la pantalla\". Funciona sin internet y no gasta cuota.")
         var lockMethod by remember { mutableStateOf(Store.lockMethod) }
         val writeOk = remember(tick) { a.canTurnScreenOff() }
         Row(Modifier.fillMaxWidth().clickable { lockMethod = "pantalla"; Store.lockMethod = "pantalla" }, verticalAlignment = Alignment.CenterVertically) {
@@ -527,7 +527,7 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
                 Hint("Se usa solo para bajar un instante el tiempo de espera de la pantalla y devolverlo apenas se apaga.")
             }
             if (lockOk) {
-                Hint("Ya no necesitas el permiso de administrador. Quítalo (también lo necesitarías quitar para desinstalar Hana):")
+                Hint("Ya no necesitas el permiso de administrador. Quítalo (también lo necesitarías quitar para desinstalar Nova):")
                 TextButton(onClick = { a.disableLockPermission() }) { Text("Quitar permiso de administrador", color = Gris) }
             }
         } else {
@@ -544,7 +544,7 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         var limit by remember { mutableFloatStateOf(Store.thinkLimitSec) }
         Text("Tiempo máximo para pensar: %.0f s".format(limit), color = Tinta, fontSize = 14.sp)
         Slider(value = limit, onValueChange = { limit = it }, onValueChangeFinished = { Store.thinkLimitSec = limit }, valueRange = 5f..10f, steps = 4)
-        Hint("Si se pasa del tiempo, Hana te avisa en vez de quedarse pensando. Para respuestas aún más rápidas, usa el modelo \"gemini-flash-lite-latest\".")
+        Hint("Si se pasa del tiempo, Nova te avisa en vez de quedarse pensando. Para respuestas aún más rápidas, usa el modelo \"gemini-flash-lite-latest\".")
         var key by remember { mutableStateOf(Store.apiKey) }
         var model by remember { mutableStateOf(Store.model) }
         var name by remember { mutableStateOf(Store.userName) }

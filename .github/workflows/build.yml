@@ -1,4 +1,4 @@
-name: Compilar APK de Hana
+name: Compilar APK de Nova
 
 on:
   push:
@@ -44,17 +44,17 @@ jobs:
         run: gradle assembleDebug --stacktrace
 
       - name: Renombrar APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Hana-v1.0.${{ github.run_number }}.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk Nova-v1.0.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Hana-apk
-          path: Hana-v1.0.${{ github.run_number }}.apk
+          name: Nova-apk
+          path: Nova-v1.0.${{ github.run_number }}.apk
 
       - name: Publicar en Releases (para descargar desde el celular)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: Hana v1.0.${{ github.run_number }}
-          files: Hana-v1.0.${{ github.run_number }}.apk
+          name: Nova v1.0.${{ github.run_number }}
+          files: Nova-v1.0.${{ github.run_number }}.apk
           make_latest: true

@@ -9,7 +9,7 @@ import java.io.File
 import kotlin.math.sqrt
 
 /**
- * Reconocimiento de hablante: compara la "huella" de la voz que dijo "Oye Hana"
+ * Reconocimiento de hablante: compara la "huella" de la voz que dijo "Oye Nova"
  * con la que registraste. Todo ocurre en el celular, sin internet.
  */
 object VoiceId {

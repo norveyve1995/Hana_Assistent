@@ -1,15 +1,15 @@
 {
-  "nombre": "Hana",
+  "nombre": "Nova",
   "palabras_activacion": [
-    "Oye Hana",
-    "Hana-san",
-    "Hana"
+    "Oye Nova",
+    "Nova-san",
+    "Nova"
   ],
   "palabras_vosk": [
-    "oye ana",
-    "ana san",
-    "hola ana",
-    "ana"
+    "oye nova",
+    "nova san",
+    "hola nova",
+    "nova"
   ],
   "tono_voz": 1.3,
   "animacion": {

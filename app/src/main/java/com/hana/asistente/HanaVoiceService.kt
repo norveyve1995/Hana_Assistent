@@ -105,7 +105,7 @@ class HanaVoiceService : Service() {
     private var headsetMicOn = false
     private var isForeground = false
     private var followUp = false
-    /** Hasta cuándo seguimos escuchando sin pedir "Oye Hana" (ventana de conversación). */
+    /** Hasta cuándo seguimos escuchando sin pedir "Oye Nova" (ventana de conversación). */
     private var listenUntil = 0L
     private var bubble: FloatingHana? = null
     private var musicStartedAt = 0L
@@ -172,7 +172,7 @@ class HanaVoiceService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             val type = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("Hana está contigo 🌸"), type)
+            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("Nova está contigo 🌸"), type)
             isForeground = true
         } catch (e: Exception) {
             Log.e(TAG, "No se pudo iniciar en primer plano", e)
@@ -220,7 +220,7 @@ class HanaVoiceService : Service() {
         if (model != null || loadingModel) return
         loadingModel = true
         HanaLive.post { mode = Mode.LOADING }
-        updateNotification("Preparando el oído de Hana…")
+        updateNotification("Preparando el oído de Nova…")
         scope.launch {
             spkModel = withContext(Dispatchers.IO) { VoiceId.load(applicationContext) }
             StorageService.unpack(this@HanaVoiceService, "model-es", "model",
@@ -416,7 +416,7 @@ class HanaVoiceService : Service() {
             pendingCall = null
             state = State.IDLE
             HanaLive.post { mode = Mode.WAITING; talking = false; info = "En llamada…" }
-            updateNotification("En llamada: Hana espera en silencio")
+            updateNotification("En llamada: Nova espera en silencio")
         } else if (!call && inCall) {
             inCall = false
             HanaLive.post { info = "" }
@@ -749,7 +749,7 @@ class HanaVoiceService : Service() {
             try {
                 val nm = getSystemService(NotificationManager::class.java)
                 nm.createNotificationChannel(
-                    NotificationChannel(WAKE_CHANNEL, "Hana te contesta", NotificationManager.IMPORTANCE_HIGH).apply {
+                    NotificationChannel(WAKE_CHANNEL, "Nova te contesta", NotificationManager.IMPORTANCE_HIGH).apply {
                         setSound(null, null); enableVibration(false)
                     }
                 )
@@ -818,7 +818,7 @@ class HanaVoiceService : Service() {
         followUp = false
         Log.e(TAG, "Ningún reconocedor funcionó: $lastErrors")
         HanaLive.post { info = "Reconocedores: " + lastErrors.joinToString(" · ") }
-        speakThen("[triste] No pude usar el micrófono para entenderte. Revisa en Ajustes que Hana tenga permiso de micrófono.")
+        speakThen("[triste] No pude usar el micrófono para entenderte. Revisa en Ajustes que Nova tenga permiso de micrófono.")
     }
 
     private fun askerFailed(mode: String, why: String) {
@@ -1250,8 +1250,8 @@ class HanaVoiceService : Service() {
 
     // ---------------- Notificación ----------------
     private fun createChannel() {
-        val ch = NotificationChannel(CHANNEL, "Hana escuchando", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Aviso mientras Hana está escuchando"
+        val ch = NotificationChannel(CHANNEL, "Nova escuchando", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Aviso mientras Nova está escuchando"
             setShowBadge(false)
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
@@ -1271,7 +1271,7 @@ class HanaVoiceService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(pack?.name ?: "Hana")
+            .setContentTitle(pack?.name ?: "Nova")
             .setContentText(text)
             .setOngoing(true)
             .setSilent(true)

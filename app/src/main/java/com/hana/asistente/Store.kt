@@ -152,12 +152,12 @@ object Store {
         get() = prefs.getFloat("last_score", -1f)
         set(v) = prefs.edit().putFloat("last_score", v).apply()
 
-    /** Escuchar "Oye Hana" todo el tiempo (servicio manos libres). */
+    /** Escuchar "Oye Nova" todo el tiempo (servicio manos libres). */
     var wakeWord: Boolean
         get() = prefs.getBoolean("wake_word2", true)
         set(v) = prefs.edit().putBoolean("wake_word2", v).apply()
 
-    /** Mantener activo el micrófono del casco (Bluetooth) mientras espera "Oye Hana". */
+    /** Mantener activo el micrófono del casco (Bluetooth) mientras espera "Oye Nova". */
     var helmetMicForWake: Boolean
         get() = prefs.getBoolean("helmet_wake", false)
         set(v) = prefs.edit().putBoolean("helmet_wake", v).apply()

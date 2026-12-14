@@ -79,7 +79,7 @@ object AppLauncher {
         false
     }
 
-    /** Extrae el nombre de la app de frases como "abre WhatsApp" u "Hana, ábreme la cámara". */
+    /** Extrae el nombre de la app de frases como "abre WhatsApp" u "Nova, ábreme la cámara". */
     fun parseOpenCommand(text: String): String? {
         val t = norm(text)
         val m = Regex("^(?:oye\\s+)?(?:[a-z]+\\s+)?(?:abre|abrir|abreme|abra|abri|abrime|lanza|inicia|entra a|entra en|entrar a|ve a|vete a|pon|ponme)\\s+(.+)$").find(t)

@@ -66,7 +66,7 @@ object Notifier {
 
     fun createChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
-            val ch = NotificationChannel(CHANNEL, "Recordatorios de Hana", NotificationManager.IMPORTANCE_HIGH).apply {
+            val ch = NotificationChannel(CHANNEL, "Recordatorios de Nova", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Avisos de tu agenda"
                 enableVibration(true)
             }
@@ -88,7 +88,7 @@ object Notifier {
         val text = frases.random().format(r.text)
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("Hana 🌸")
+            .setContentTitle("Nova 🌸")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

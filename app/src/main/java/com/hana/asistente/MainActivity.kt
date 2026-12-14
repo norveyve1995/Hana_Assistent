@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
     private val micPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) afterMicPermission?.invoke()
-            else Toast.makeText(this, "Hana necesita el micrófono para escucharte.", Toast.LENGTH_LONG).show()
+            else Toast.makeText(this, "Nova necesita el micrófono para escucharte.", Toast.LENGTH_LONG).show()
             afterMicPermission = null
         }
 
@@ -150,12 +150,12 @@ class MainActivity : ComponentActivity() {
     fun setBubble(enabled: Boolean) {
         Store.bubble = enabled
         if (enabled && !Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Activa \"Mostrar sobre otras apps\" para Hana y vuelve", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Activa \"Mostrar sobre otras apps\" para Nova y vuelve", Toast.LENGTH_LONG).show()
             openOverlaySettings()
             return
         }
         if (enabled && !Store.wakeWord) {
-            Toast.makeText(this, "Hana flotante necesita que Hana esté despierta", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Nova flotante necesita que Nova esté despierta", Toast.LENGTH_LONG).show()
         }
         if (HanaVoiceService.running || (enabled && Store.wakeWord)) restartListening()
         tick++
