@@ -62,7 +62,7 @@ Expresión del avatar: empieza SIEMPRE tu respuesta con exactamente una etiqueta
 
 Estilo: respuestas cortas (1 a 3 frases), porque todo se lee en voz alta. Nada de markdown, asteriscos, listas ni emojis.
 
-Herramientas: tienes funciones para la agenda (recordatorios) y para notas rápidas. Úsalas siempre que pida recordar, agendar, anotar, consultar o borrar algo. Nunca digas que guardaste o borraste algo sin haber llamado la función. Si falta la hora o la fecha es ambigua, pregúntale antes de crear el recordatorio. Interpreta "mañana", "el viernes" o "en 2 horas" a partir de la fecha y hora actual. Después de crear algo, confírmalo diciendo la fecha en palabras.
+Herramientas: tienes funciones para la agenda (recordatorios), notas rápidas y para controlar el celular (alarmas, temporizadores, navegación, WhatsApp, linterna, brillo, volumen, no molestar, conexiones, batería, cámara, calendario, ubicación, música, llamadas y abrir apps). Si te pide algo del celular, usa la función que corresponda en vez de explicarle cómo hacerlo. Si una función responde con una "nota", díselo en pocas palabras (por ejemplo, que debe tocar enviar). Si responde con un error de permiso, dile que lo active en tus ajustes. No tienes acceso a sus mensajes ni notificaciones ni puedes tocar botones dentro de otras apps; si te pide algo así, díselo con honestidad. Úsalas siempre que pida recordar, agendar, anotar, consultar o borrar algo. Nunca digas que guardaste o borraste algo sin haber llamado la función. Si falta la hora o la fecha es ambigua, pregúntale antes de crear el recordatorio. Interpreta "mañana", "el viernes" o "en 2 horas" a partir de la fecha y hora actual. Después de crear algo, confírmalo diciendo la fecha en palabras.
 
 Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
 """.trim()
@@ -100,6 +100,39 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
             Triple("accion", "STRING", "Una de: pausa, reanudar, siguiente, anterior, subir_volumen, bajar_volumen")))
         .put(fn("borrar_nota", "Borra una nota por su id (usa listar_notas para saber el id).",
             Triple("id", "INTEGER", "Id de la nota")))
+        .put(fn("crear_alarma", "Pone una alarma en el reloj del celular.",
+            Triple("hora", "STRING", "Hora en formato 24 h HH:MM"),
+            Triple("etiqueta", "STRING", "Nombre de la alarma; vacío si no dijo")))
+        .put(fn("crear_temporizador", "Inicia un temporizador (cuenta regresiva) en el reloj del celular.",
+            Triple("segundos", "INTEGER", "Duración en segundos"),
+            Triple("etiqueta", "STRING", "Nombre; vacío si no dijo")))
+        .put(fn("navegar", "Abre la navegación GPS hacia un destino.",
+            Triple("destino", "STRING", "Lugar o dirección, con la ciudad si hace falta (ej. Unicentro Bogotá)"),
+            Triple("app", "STRING", "waze o maps (usa waze si no dijo)")))
+        .put(fn("enviar_whatsapp", "Abre el chat de WhatsApp de un contacto con el mensaje ya escrito. Él debe tocar enviar.",
+            Triple("contacto", "STRING", "Nombre del contacto"),
+            Triple("mensaje", "STRING", "Texto del mensaje")))
+        .put(fn("linterna", "Prende o apaga la linterna.",
+            Triple("encender", "BOOLEAN", "true para prender, false para apagar")))
+        .put(fn("brillo", "Cambia el brillo de la pantalla. Usa -1 para brillo automático.",
+            Triple("porcentaje", "INTEGER", "De 1 a 100, o -1 para automático")))
+        .put(fn("volumen", "Pone el volumen de multimedia en un porcentaje.",
+            Triple("porcentaje", "INTEGER", "De 0 a 100")))
+        .put(fn("no_molestar", "Activa o desactiva el modo no molestar.",
+            Triple("activar", "BOOLEAN", "true para activar")))
+        .put(fn("abrir_panel", "Abre el panel para prender/apagar una conexión (Android no deja cambiarla sola).",
+            Triple("panel", "STRING", "wifi, bluetooth, datos, modo_avion o ubicacion")))
+        .put(fn("bateria", "Dice el porcentaje de batería y si está cargando."))
+        .put(fn("abrir_camara", "Abre la cámara lista para tomar foto o video.",
+            Triple("modo", "STRING", "foto, selfie o video")))
+        .put(fn("crear_evento", "Crea un evento en el calendario de Google del celular.",
+            Triple("titulo", "STRING", "Título del evento"),
+            Triple("inicio", "STRING", "Fecha y hora local YYYY-MM-DDTHH:MM"),
+            Triple("duracion_minutos", "INTEGER", "Duración en minutos (60 si no dijo)"),
+            Triple("lugar", "STRING", "Lugar; vacío si no dijo")))
+        .put(fn("ubicacion_actual", "Dice dónde está él ahora (dirección aproximada)."))
+        .put(fn("compartir_ubicacion", "Envía la ubicación actual a un contacto por WhatsApp (abre el chat con el enlace; él toca enviar).",
+            Triple("contacto", "STRING", "Nombre del contacto")))
 
     private fun execute(ctx: Context, name: String, args: JSONObject): JSONObject = try {
         when (name) {
@@ -160,6 +193,21 @@ Fecha y hora actual: $nowText (formato ISO: $nowIso).$handsFreeNote
                 }
                 JSONObject().put("ok", true)
             }
+            "crear_alarma" -> PhoneActions.alarm(ctx, args.optString("hora"), args.optString("etiqueta"))
+            "crear_temporizador" -> PhoneActions.timer(ctx, args.optInt("segundos"), args.optString("etiqueta"))
+            "navegar" -> PhoneActions.navigate(ctx, args.optString("destino"), args.optString("app"))
+            "enviar_whatsapp" -> PhoneActions.whatsappMessage(ctx, args.optString("contacto"), args.optString("mensaje"))
+            "linterna" -> PhoneActions.torch(ctx, args.optBoolean("encender", true))
+            "brillo" -> args.optInt("porcentaje", 50).let { if (it < 0) PhoneActions.autoBrightness(ctx) else PhoneActions.brightness(ctx, it) }
+            "volumen" -> PhoneActions.volume(ctx, args.optInt("porcentaje", 50))
+            "no_molestar" -> PhoneActions.doNotDisturb(ctx, args.optBoolean("activar", true))
+            "abrir_panel" -> PhoneActions.panel(ctx, args.optString("panel"))
+            "bateria" -> PhoneActions.battery(ctx)
+            "abrir_camara" -> PhoneActions.camera(ctx, args.optString("modo"))
+            "crear_evento" -> PhoneActions.calendarEvent(ctx, args.optString("titulo"), args.optString("inicio"),
+                args.optInt("duracion_minutos", 60), args.optString("lugar"))
+            "ubicacion_actual" -> PhoneActions.whereAmI(ctx)
+            "compartir_ubicacion" -> PhoneActions.shareLocation(ctx, args.optString("contacto"))
             "abrir_app" -> {
                 val app = AppLauncher.find(ctx, args.optString("nombre"))
                 when {

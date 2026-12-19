@@ -39,6 +39,18 @@ class MainActivity : ComponentActivity() {
     private val callPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
 
+    private val phonePermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            tick++
+            if (HanaVoiceService.running) restartListening()
+        }
+
+    fun requestPhonePermissions(perms: Array<String>) = phonePermissions.launch(perms)
+
+    fun openDndSettings() {
+        try { startActivity(PhoneActions.dndSettingsIntent()) } catch (e: Exception) { openAppSettings() }
+    }
+
     fun hasCallPermissions(): Boolean = Calls.hasContacts(this) && Calls.hasCallPhone(this)
 
     fun requestCallPermissions() {

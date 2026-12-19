@@ -444,6 +444,19 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         Hint("Botón del casco (Q58 Max): toca dos veces el botón de asistente. Si el celular pregunta con qué app, elige Nova → Siempre.")
         OutlinedButton(onClick = { a.openAssistantSettings() }) { Text("Abrir ajustes de asistente") }
 
+        // ---------- Funciones del celular ----------
+        SectionTitle("Funciones del celular")
+        Hint("Pídele: \"pon una alarma a las 6\", \"temporizador de 10 minutos\", \"llévame a Unicentro en Waze\", \"escríbele a mamá que ya voy\", \"prende la linterna\", \"brillo al 30\", \"activa no molestar\", \"abre el wifi\", \"¿cuánta batería tengo?\", \"toma una selfie\", \"agenda reunión mañana a las 3\", \"¿dónde estoy?\", \"comparte mi ubicación con Juan\".")
+        val locOk = remember(tick) { PhoneActions.hasLocation(ctx) }
+        val calOk = remember(tick) { PhoneActions.hasCalendar(ctx) }
+        val dndOk = remember(tick) { PhoneActions.dndGranted(ctx) }
+        PermRow("Ubicación", locOk) { a.requestPhonePermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }
+        PermRow("Calendario", calOk) { a.requestPhonePermissions(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR)) }
+        PermRow("No molestar", dndOk) { a.openDndSettings() }
+        PermRow("Brillo (modificar ajustes del sistema)", remember(tick) { a.canTurnScreenOff() }) { a.openWriteSettings() }
+        PermRow("Contactos (WhatsApp y llamadas)", remember(tick) { a.hasCallPermissions() }) { a.requestCallPermissions() }
+        Hint("Los mensajes de WhatsApp quedan escritos en el chat y tú tocas enviar: WhatsApp no deja que otra app los envíe sola.")
+
         // ---------- Música ----------
         SectionTitle("Música")
         val musicApps = remember(tick) { MusicControl.installed(ctx) }
@@ -614,5 +627,15 @@ fun AnimatedAvatar(bitmap: android.graphics.Bitmap, mesh: AvatarMesh?, modifier:
             }
             nc.restore()
         }
+    }
+}
+
+
+@Composable
+fun PermRow(label: String, ok: Boolean, onGrant: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), color = Tinta, fontSize = 14.sp)
+        if (ok) Text("✓", color = Color(0xFF2E9E5B), fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 12.dp))
+        else TextButton(onClick = onGrant) { Text("Permitir") }
     }
 }

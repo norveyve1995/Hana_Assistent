@@ -171,8 +171,14 @@ class HanaVoiceService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            val type = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("Nova está contigo 🌸"), type)
+            val mic = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            val withLoc = if (Build.VERSION.SDK_INT >= 30 && PhoneActions.hasLocation(this)) mic or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else mic
+            try {
+                ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("Nova está contigo 🌸"), withLoc)
+            } catch (e: Exception) {
+                // Android no deja usar la ubicación si arrancó en segundo plano: seguimos solo con micrófono.
+                ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("Nova está contigo 🌸"), mic)
+            }
             isForeground = true
         } catch (e: Exception) {
             Log.e(TAG, "No se pudo iniciar en primer plano", e)
@@ -507,6 +513,26 @@ class HanaVoiceService : Service() {
     }
 
     private fun isLocked(): Boolean = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    /** Órdenes simples del celular que no necesitan a Gemini (no gastan cuota). */
+    private fun quickPhoneAction(text: String): String? {
+        val t = AppLauncher.norm(text).replace(Regex("^(?:oye |hey |hola )?(?:[a-z]+ )?(?:san )?"), "").trim()
+        val full = AppLauncher.norm(text)
+        fun has(r: String) = Regex(r).containsMatchIn(full)
+        return when {
+            has("\\b(prende|enciende|activa|pon|prendeme)\\b.*\\blinterna\\b") ->
+                PhoneActions.torch(this, true).let { if (it.has("error")) "[triste] ${it.getString("error")}" else "[feliz] Linterna prendida." }
+            has("\\b(apaga|desactiva|quita|apagame)\\b.*\\blinterna\\b") ->
+                PhoneActions.torch(this, false).let { if (it.has("error")) "[triste] ${it.getString("error")}" else "[normal] Linterna apagada." }
+            has("\\b(cuanta|que|como esta la|nivel de)\\b.*\\bbateria\\b") || t == "bateria" -> {
+                val b = PhoneActions.battery(this)
+                val pct = b.optInt("porcentaje")
+                val extra = if (b.optBoolean("cargando")) ", y está cargando" else if (pct <= 20) ". ¡Cárgalo pronto, porfa!" else ""
+                "[${if (pct <= 20 && !b.optBoolean("cargando")) "triste" else "normal"}] Tienes $pct por ciento de batería$extra."
+            }
+            else -> null
+        }
+    }
 
     private fun isGoodbye(text: String): Boolean {
         val t = AppLauncher.norm(text)
@@ -967,6 +993,12 @@ class HanaVoiceService : Service() {
                     isNo(text) -> { followUp = false; speakThen("[normal] Listo, no llamo."); return }
                 }
             }
+        }
+        quickPhoneAction(text)?.let { reply ->
+            followUp = false
+            Store.saveChat(Store.chat() + ChatMessage("user", text) + ChatMessage("hana", HanaBrain.parseEmotion(reply).second))
+            speakThen(reply)
+            return
         }
         if (isSleepCommand(text)) {
             sleepNow()
