@@ -457,6 +457,26 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         PermRow("Contactos (WhatsApp y llamadas)", remember(tick) { a.hasCallPermissions() }) { a.requestCallPermissions() }
         Hint("Los mensajes de WhatsApp quedan escritos en el chat y tú tocas enviar: WhatsApp no deja que otra app los envíe sola.")
 
+        // ---------- Modo moto ----------
+        SectionTitle("Modo moto 🏍️")
+        Hint("Di \"Nova, modo moto\" o \"modo moto a la oficina\" (también \"vámonos para la casa\"). Abre la app de tu moto, luego Waze y tu música. \"Casa\" y \"trabajo\" usan tus favoritos de Waze. Al llegar di \"Nova, llegué\" y pausa la música.")
+        val allApps = remember(tick) { AppLauncher.apps(ctx).sortedBy { it.norm } }
+        val bike = remember(tick) { MotoMode.bikeApp(ctx) }
+        var motoBike by remember { mutableStateOf(Store.motoBikeApp) }
+        var motoWaze by remember { mutableStateOf(Store.motoWaze) }
+        var motoMusic by remember { mutableStateOf(Store.motoMusic) }
+        SwitchRow("Abrir la app de la moto (${bike?.label ?: "no encontrada"})", motoBike) { motoBike = it; Store.motoBikeApp = it }
+        var pickBike by remember { mutableStateOf(false) }
+        TextButton(onClick = { pickBike = !pickBike }) { Text(if (pickBike) "Cerrar lista" else "Elegir otra app de la moto") }
+        if (pickBike) allApps.forEach { app ->
+            Row(Modifier.fillMaxWidth().clickable { Store.motoAppPkg = app.pkg; pickBike = false; a.tick++ }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = bike?.pkg == app.pkg, onClick = { Store.motoAppPkg = app.pkg; pickBike = false; a.tick++ })
+                Text(app.label, color = Tinta, fontSize = 14.sp)
+            }
+        }
+        SwitchRow("Abrir Waze", motoWaze) { motoWaze = it; Store.motoWaze = it }
+        SwitchRow("Poner música", motoMusic) { motoMusic = it; Store.motoMusic = it }
+
         // ---------- Música ----------
         SectionTitle("Música")
         val musicApps = remember(tick) { MusicControl.installed(ctx) }

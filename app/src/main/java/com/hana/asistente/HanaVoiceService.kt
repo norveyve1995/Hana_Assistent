@@ -449,6 +449,30 @@ class HanaVoiceService : Service() {
         }
     }
 
+    // ---------------- Modo moto ----------------
+    private fun startMotoMode(destination: String) {
+        followUp = false
+        disableHeadsetMic()
+        val where = if (destination.isBlank()) "" else " rumbo a $destination"
+        speakThen("[feliz] ¡Modo moto$where! Maneja con cuidado, ¿sí?") {
+            if (isLocked()) HanaLive.post { onHide?.invoke() }
+            musicStartedAt = System.currentTimeMillis()
+            state = State.IDLE
+            restartWake()
+            MotoMode.startAll(this, destination) { r ->
+                musicStartedAt = System.currentTimeMillis()
+                val missing = buildList {
+                    if (Store.motoBikeApp && r.bike == null) add("la app de la moto")
+                    if (Store.motoWaze && !r.waze) add("Waze")
+                    if (Store.motoMusic && !r.music) add("la música")
+                }
+                if (missing.isNotEmpty() && (state == State.WAKE || state == State.IDLE)) {
+                    speakThen("[triste] No pude abrir ${missing.joinToString(" ni ")}. Revísalo en mis ajustes de modo moto.")
+                }
+            }
+        }
+    }
+
     // ---------------- Música ----------------
     private fun handleMusic(cmd: MusicControl.Cmd) {
         followUp = false
@@ -1015,6 +1039,17 @@ class HanaVoiceService : Service() {
         }
         if (isListenCommand(text)) {
             identifySound(text)
+            return
+        }
+        val names = listOf(p.name, p.wakePhrases.minByOrNull { it.length } ?: "")
+        if (MotoMode.isStop(text)) {
+            followUp = false
+            MotoMode.stopAll(this)
+            speakThen("[feliz] ¡Bienvenido! Qué bueno que llegaste bien~")
+            return
+        }
+        MotoMode.parseStart(text, names)?.let { dest ->
+            startMotoMode(dest)
             return
         }
         MusicControl.parse(text, listOf(p.name, p.wakePhrases.minByOrNull { it.length } ?: ""))?.let { cmd ->
