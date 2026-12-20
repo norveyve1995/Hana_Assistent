@@ -44,6 +44,16 @@ object Store {
         get() = prefs.getBoolean("continuous2", true)
         set(v) = prefs.edit().putBoolean("continuous2", v).apply()
 
+    /** Escucha con la pantalla apagada: "siempre", "auriculares" (solo con casco/audífonos Bluetooth) o "nunca". */
+    var screenOffListen: String
+        get() = prefs.getString("screen_off_listen", "siempre") ?: "siempre"
+        set(v) = prefs.edit().putString("screen_off_listen", v).apply()
+
+    /** Con batería baja (≤15 % y sin cargar), escuchar con pantalla apagada solo si hay casco/audífonos. */
+    var lowBatterySaver: Boolean
+        get() = prefs.getBoolean("low_battery_saver", true)
+        set(v) = prefs.edit().putBoolean("low_battery_saver", v).apply()
+
     // ---------- Modo moto ----------
     var motoAppPkg: String
         get() = prefs.getString("moto_app", "") ?: ""

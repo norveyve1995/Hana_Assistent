@@ -137,6 +137,11 @@ class HanaVoiceService : Service() {
         Store.init(this)
         ScreenOff.restore(this) // por si algo quedó pendiente
         audio = getSystemService(AudioManager::class.java)
+        androidx.core.content.ContextCompat.registerReceiver(this, screenReceiver, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
+        }, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        audio.registerAudioDeviceCallback(deviceCallback, main)
+        Thread { try { MusicControl.rememberLabels(this) } catch (e: Exception) { } }.start()
         if (Build.VERSION.SDK_INT >= 31) {
             val l = AudioManager.OnModeChangedListener { am -> main.post { onAudioMode(am) } }
             audio.addOnModeChangedListener(ContextCompat.getMainExecutor(this), l)
@@ -207,6 +212,8 @@ class HanaVoiceService : Service() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(screenReceiver) } catch (e: Exception) { }
+        try { audio.unregisterAudioDeviceCallback(deviceCallback) } catch (e: Exception) { }
         if (Build.VERSION.SDK_INT >= 31) {
             (modeListener as? AudioManager.OnModeChangedListener)?.let { try { audio.removeOnModeChangedListener(it) } catch (e: Exception) { } }
         }
@@ -254,6 +261,19 @@ class HanaVoiceService : Service() {
         if (inCall) {
             state = State.IDLE
             return
+        }
+        if (Store.wakeWord && shouldPauseForBattery()) {
+            // Ahorro de batería: con la pantalla apagada no escuchamos (se retoma al prenderla).
+            state = State.IDLE
+            pausedForBattery = true
+            disableHeadsetMic()
+            HanaLive.post { mode = Mode.OFF; info = "Ahorro de batería · prende la pantalla para hablarme" }
+            updateNotification("En pausa para ahorrar batería")
+            return
+        }
+        if (pausedForBattery) {
+            pausedForBattery = false
+            HanaLive.post { info = "" }
         }
         if (!Store.wakeWord) {
             state = State.IDLE
@@ -447,6 +467,49 @@ class HanaVoiceService : Service() {
             HanaLive.post { mode = Mode.OFF; info = ""; expression = Expr.BASE }
             stopSelf()
         }
+    }
+
+    // ---------------- Ahorro de batería ----------------
+    private var pausedForBattery = false
+
+    private fun headsetConnected(): Boolean = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            (Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+    }
+
+    private fun batteryLow(): Boolean {
+        val bm = getSystemService(android.os.BatteryManager::class.java)
+        return bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) <= 15 && !bm.isCharging
+    }
+
+    /** ¿Debe dejar de escuchar ahora para ahorrar batería? Solo aplica con la pantalla apagada. */
+    private fun shouldPauseForBattery(): Boolean {
+        if (getSystemService(android.os.PowerManager::class.java).isInteractive) return false
+        val policy = if (Store.lowBatterySaver && batteryLow() && Store.screenOffListen == "siempre") "auriculares" else Store.screenOffListen
+        return when (policy) {
+            "nunca" -> true
+            "auriculares" -> !headsetConnected()
+            else -> false
+        }
+    }
+
+    private fun reevaluateListening() {
+        if (!Store.wakeWord) return
+        if (state == State.WAKE || state == State.IDLE) {
+            val pause = shouldPauseForBattery()
+            if (pause != pausedForBattery || (state == State.IDLE && !pause)) restartWake()
+        }
+    }
+
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { main.postDelayed({ reevaluateListening() }, 300) }
+    }
+
+    private val deviceCallback = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) { main.postDelayed({ reevaluateListening() }, 800) }
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) { main.postDelayed({ reevaluateListening() }, 800) }
     }
 
     // ---------------- Modo moto ----------------

@@ -16,7 +16,40 @@
   "animacion": {
     "ancho": 864,
     "alto": 1152,
-    "respirar": true
+    "respirar": true,
+    "cabeza": {
+      "pivote": [
+        385,
+        295
+      ],
+      "radio": 240,
+      "angulo": 1.6,
+      "periodo": 5.5
+    },
+    "colas": [
+      {
+        "base": [
+          500,
+          90
+        ],
+        "largo": 240,
+        "angulo": 6,
+        "periodo": 3.0,
+        "corte_y": 200,
+        "borde_arriba": [
+          470,
+          495
+        ],
+        "borde_abajo": [
+          480,
+          500
+        ],
+        "fin_y": [
+          300,
+          345
+        ]
+      }
+    ]
   },
   "flotante": {
     "ancho": 864,

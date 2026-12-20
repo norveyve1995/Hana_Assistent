@@ -22,6 +22,7 @@ object MusicControl {
 
     val known = listOf(
         "com.spotify.music" to "Spotify",
+        "free.daily.tube.background" to "DailyTube",
         "com.google.android.apps.youtube.music" to "YouTube Music",
         "deezer.android.app" to "Deezer",
         "com.apple.android.music" to "Apple Music",
@@ -33,15 +34,36 @@ object MusicControl {
     private fun isInstalled(ctx: Context, pkg: String) =
         try { ctx.packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
 
-    fun installed(ctx: Context): List<Pair<String, String>> = known.filter { isInstalled(ctx, it.first) }
+    /** Apps de música conocidas + cualquier "DailyTube" instalada + la que él haya elegido de la lista completa. */
+    fun installed(ctx: Context): List<Pair<String, String>> {
+        rememberLabels(ctx)
+        val out = known.filter { isInstalled(ctx, it.first) }.toMutableList()
+        val apps = AppLauncher.apps(ctx)
+        apps.filter { it.norm.replace(" ", "").contains("dailytube") && out.none { o -> o.first == it.pkg } }
+            .forEach { out.add(it.pkg to it.label) }
+        val chosen = Store.musicApp
+        if (chosen.isNotEmpty() && out.none { it.first == chosen }) apps.firstOrNull { it.pkg == chosen }?.let { out.add(it.pkg to it.label) }
+        return out
+    }
 
     fun preferred(ctx: Context): String? =
         Store.musicApp.takeIf { it.isNotEmpty() && isInstalled(ctx, it) } ?: installed(ctx).firstOrNull()?.first
 
-    fun nameOf(pkg: String?): String = known.firstOrNull { it.first == pkg }?.second ?: "tu app de música"
+    private var labels: Map<String, String> = emptyMap()
+
+    fun nameOf(pkg: String?): String =
+        known.firstOrNull { it.first == pkg }?.second ?: labels[pkg] ?: "tu app de música"
+
+    fun rememberLabels(ctx: Context) {
+        labels = AppLauncher.apps(ctx).associate { it.pkg to it.label }
+    }
+
+    private fun dailyTubePkg(): String = labels.entries.firstOrNull { it.value.lowercase().replace(" ", "").contains("dailytube") }?.key
+        ?: "free.daily.tube.background"
 
     private fun appFromText(t: String): String? = when {
         Regex("spotify|spoti").containsMatchIn(t) -> "com.spotify.music"
+        Regex("daily ?tube|deili ?tub|daili ?tub").containsMatchIn(t) -> dailyTubePkg()
         Regex("youtube music|yt music|you tube music").containsMatchIn(t) -> "com.google.android.apps.youtube.music"
         Regex("youtube|yutub|you tube").containsMatchIn(t) -> "com.google.android.youtube"
         Regex("deezer").containsMatchIn(t) -> "deezer.android.app"
@@ -69,7 +91,7 @@ object MusicControl {
         val verb = t.substringBefore(' ')
         var q = m.groupValues[1]
         val pkg = appFromText(q)
-        q = q.replace(Regex("\\s+(?:en|por|de)\\s+(?:spotify|spoti|youtube music|yt music|you tube music|youtube|yutub|deezer|apple music)$"), "")
+        q = q.replace(Regex("\\s+(?:en|por|de)\\s+(?:spotify|spoti|youtube music|yt music|you tube music|youtube|yutub|deezer|apple music|daily ?tube|deili ?tub|daili ?tub)$"), "")
             .replace(Regex("^(?:la cancion|el tema|musica de|canciones de|algo de|un poco de|la musica de|las canciones de)\\s+"), "")
             .trim()
         // Con "pon" solo es música si lo dice claro (para no confundir con "pon una alarma").
@@ -102,9 +124,14 @@ object MusicControl {
             .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (target != null) i.setPackage(target)
+        if (try { ctx.startActivity(i); true } catch (e: Exception) { false }) return true
+        // Apps como DailyTube no aceptan "reproducir búsqueda": probamos su buscador.
+        if (query.isNotBlank() && target != null) {
+            val search = Intent(Intent.ACTION_SEARCH).putExtra(SearchManager.QUERY, query).setPackage(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (try { ctx.startActivity(search); true } catch (e: Exception) { false }) return true
+        }
         return try {
-            ctx.startActivity(i)
-            true
+            throw IllegalStateException()
         } catch (e: Exception) {
             // Si esa app no acepta la búsqueda, al menos la abrimos.
             try {

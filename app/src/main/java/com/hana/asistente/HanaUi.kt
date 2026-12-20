@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.runtime.remember
@@ -215,7 +216,7 @@ fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
             }
             val wake = pack.wakeDisplay.firstOrNull() ?: "Oye ${pack.name}"
             val status = when (HanaLive.mode) {
-                Mode.OFF -> "Dormida · tócala para despertarla"
+                Mode.OFF -> if (HanaLive.info.startsWith("Ahorro")) HanaLive.info else "Dormida · tócala para despertarla"
                 Mode.LOADING -> "Despertando…"
                 Mode.WAITING -> "Di \"$wake\""
                 Mode.LISTENING -> "Te escucho…"
@@ -494,6 +495,35 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
                 }
             }
         }
+        var pickMusic by remember { mutableStateOf(false) }
+        TextButton(onClick = { pickMusic = !pickMusic }) { Text(if (pickMusic) "Cerrar lista" else "Elegir otra app de música") }
+        if (pickMusic) remember(tick) { AppLauncher.apps(ctx).sortedBy { it.norm } }.forEach { app ->
+            Row(Modifier.fillMaxWidth().clickable { musicApp = app.pkg; Store.musicApp = app.pkg; pickMusic = false; a.tick++ }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = musicApp == app.pkg, onClick = { musicApp = app.pkg; Store.musicApp = app.pkg; pickMusic = false; a.tick++ })
+                Text(app.label, color = Tinta, fontSize = 14.sp)
+            }
+        }
+        Hint("Con DailyTube y apps parecidas, \"reproduce música\" reanuda lo último; pedir una canción específica abre su buscador (si la app no lo permite, solo la abre).")
+
+        // ---------- Ahorro de batería ----------
+        SectionTitle("Ahorro de batería 🔋")
+        var offListen by remember { mutableStateOf(Store.screenOffListen) }
+        var lowSaver by remember { mutableStateOf(Store.lowBatterySaver) }
+        Text("Con la pantalla apagada, escuchar su nombre:", color = Tinta, fontSize = 14.sp)
+        listOf(
+            "siempre" to "Siempre",
+            "auriculares" to "Solo con el casco o audífonos conectados (recomendado)",
+            "nunca" to "Nunca (solo con la pantalla prendida)"
+        ).forEach { (k, label) ->
+            Row(Modifier.fillMaxWidth().clickable { offListen = k; Store.screenOffListen = k; a.restartListening() }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = offListen == k, onClick = { offListen = k; Store.screenOffListen = k; a.restartListening() })
+                Text(label, color = Tinta, fontSize = 14.sp)
+            }
+        }
+        SwitchRow("Con batería baja (15 % o menos), escuchar con pantalla apagada solo si hay casco o audífonos", lowSaver) {
+            lowSaver = it; Store.lowBatterySaver = it
+        }
+        Hint("Escuchar su nombre todo el tiempo es lo que más batería gasta. La animación ya se pausa sola cuando no la estás viendo.")
 
         // ---------- Llamadas ----------
         SectionTitle("Llamadas por voz")
@@ -619,11 +649,16 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
 @Composable
 fun AnimatedAvatar(bitmap: android.graphics.Bitmap, mesh: AvatarMesh?, modifier: Modifier) {
     var time by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(mesh) {
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(mesh, lifecycle) {
         if (mesh == null) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now -> time = (now - start) / 1_000_000_000f }
+        val start = System.nanoTime()
+        // Solo anima mientras la app está en pantalla, a ~30 fps (ahorra batería).
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                withFrameNanos { time = (System.nanoTime() - start) / 1_000_000_000f }
+                kotlinx.coroutines.delay(28)
+            }
         }
     }
     val paint = remember { android.graphics.Paint().apply { isFilterBitmap = true; isAntiAlias = true } }

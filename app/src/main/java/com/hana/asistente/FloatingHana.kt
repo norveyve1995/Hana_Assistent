@@ -164,14 +164,18 @@ private class BubbleView(ctx: Context, pack: CharacterPack) : View(ctx) {
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
-            // ~30 fps para cuidar la batería
-            if (frameTimeNanos - lastFrame > 30_000_000L) {
-                lastFrame = frameTimeNanos
-                val hidden = HanaLive.appVisible
-                visibility = if (hidden) GONE else VISIBLE
-                if (!hidden) invalidate()
+            val hidden = HanaLive.appVisible
+            val screenOn = context.getSystemService(android.os.PowerManager::class.java).isInteractive
+            visibility = if (hidden) GONE else VISIBLE
+            if (hidden || !screenOn) {
+                // Nadie la está viendo: revisamos dos veces por segundo sin dibujar (ahorra batería).
+                Choreographer.getInstance().postFrameCallbackDelayed(this, 500)
+                return
             }
-            Choreographer.getInstance().postFrameCallback(this)
+            lastFrame = frameTimeNanos
+            invalidate()
+            // ~20 fps: suficiente para la animación y gasta menos batería
+            Choreographer.getInstance().postFrameCallbackDelayed(this, 40)
         }
     }
 

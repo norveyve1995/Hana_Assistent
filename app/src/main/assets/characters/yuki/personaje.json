@@ -16,7 +16,61 @@
   "animacion": {
     "ancho": 864,
     "alto": 1152,
-    "respirar": true
+    "respirar": true,
+    "cabeza": {
+      "pivote": [
+        430,
+        470
+      ],
+      "radio": 330,
+      "angulo": 1.4,
+      "periodo": 5.5
+    },
+    "colas": [
+      {
+        "base": [
+          300,
+          260
+        ],
+        "largo": 380,
+        "angulo": 3.5,
+        "periodo": 3.4,
+        "borde_arriba": [
+          305,
+          285
+        ],
+        "borde_abajo": [
+          305,
+          285
+        ],
+        "fin_y": [
+          650,
+          720
+        ]
+      },
+      {
+        "base": [
+          560,
+          260
+        ],
+        "largo": 380,
+        "angulo": 3.5,
+        "periodo": 3.4,
+        "fase": 1.5,
+        "borde_arriba": [
+          555,
+          575
+        ],
+        "borde_abajo": [
+          555,
+          575
+        ],
+        "fin_y": [
+          650,
+          720
+        ]
+      }
+    ]
   },
   "flotante": {
     "ancho": 864,

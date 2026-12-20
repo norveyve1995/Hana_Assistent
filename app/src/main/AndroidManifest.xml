@@ -36,6 +36,7 @@
         <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.whatsapp" />
         <package android:name="com.spotify.music" />
+        <package android:name="free.daily.tube.background" />
         <package android:name="com.waze" />
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.google.android.apps.youtube.music" />
