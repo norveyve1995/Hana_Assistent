@@ -121,6 +121,8 @@ class FloatingHana(
 /** Dibuja al personaje recortado (cara y torso) con la misma animación de cola y orejas. */
 private class BubbleView(ctx: Context, pack: CharacterPack) : View(ctx) {
     private val images = HashMap<String, Bitmap>()
+    private val layers = HashMap<String, Bitmap>()
+    private var fillBmp: Bitmap? = null
     private var mesh: AvatarMesh? = null
     private var crop = RectF()
     private var bg = Color.rgb(250, 235, 230)
@@ -143,6 +145,8 @@ private class BubbleView(ctx: Context, pack: CharacterPack) : View(ctx) {
         for ((key, path) in pack.images) {
             Characters.loadBitmap(ctx, path, maxHeight = 500)?.let { images[key] = it }
         }
+        for ((key, path) in pack.layers) Characters.loadBitmap(ctx, path, maxHeight = 500)?.let { layers[key] = it }
+        fillBmp = pack.fill?.let { Characters.loadBitmap(ctx, it, maxHeight = 500) }
         val base = images[Expr.BASE] ?: images.values.firstOrNull()
         if (base != null) {
             bg = base.getPixel(4, 4)
@@ -214,14 +218,20 @@ private class BubbleView(ctx: Context, pack: CharacterPack) : View(ctx) {
 
         canvas.save()
         clip.reset()
-        clip.addRoundRect(box, r, r, Path.Direction.CW)
+        clip.addOval(box, Path.Direction.CW)
         canvas.clipPath(clip)
         canvas.drawColor(bg)
         val scale = w / crop.width()
         canvas.scale(scale, scale)
         canvas.translate(-crop.left, -crop.top)
         val m = mesh
-        if (m != null) canvas.drawBitmapMesh(bmp, m.meshW, m.meshH, m.update(t), 0, null, 0, paint)
+        val layer = layers[key]
+        val fill = fillBmp
+        if (m != null && layer != null && fill != null) {
+            canvas.drawBitmap(bmp, 0f, 0f, paint)
+            canvas.drawBitmap(fill, null, RectF(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat()), paint)
+            canvas.drawBitmapMesh(layer, m.meshW, m.meshH, m.update(t), 0, null, 0, paint)
+        } else if (m != null) canvas.drawBitmapMesh(bmp, m.meshW, m.meshH, m.update(t), 0, null, 0, paint)
         else canvas.drawBitmap(bmp, 0f, 0f, paint)
         canvas.restore()
 
@@ -234,6 +244,6 @@ private class BubbleView(ctx: Context, pack: CharacterPack) : View(ctx) {
             Mode.OFF -> Color.rgb(160, 150, 155)
             else -> Color.argb(200, 255, 255, 255)
         }
-        canvas.drawRoundRect(box, r, r, ring)
+        canvas.drawOval(box, ring)
     }
 }

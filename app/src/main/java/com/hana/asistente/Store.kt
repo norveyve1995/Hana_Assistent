@@ -54,6 +54,20 @@ object Store {
         get() = prefs.getBoolean("low_battery_saver", true)
         set(v) = prefs.edit().putBoolean("low_battery_saver", v).apply()
 
+    // ---------- Tono de voz ----------
+    var detectTone: Boolean
+        get() = prefs.getBoolean("detect_tone", true)
+        set(v) = prefs.edit().putBoolean("detect_tone", v).apply()
+    var toneBaseline: Float
+        get() = prefs.getFloat("tone_base", 6f)
+        set(v) = prefs.edit().putFloat("tone_base", v).apply()
+    var toneSamples: Int
+        get() = prefs.getInt("tone_n", 0)
+        set(v) = prefs.edit().putInt("tone_n", v).apply()
+    var lastTone: String
+        get() = prefs.getString("last_tone", "") ?: ""
+        set(v) = prefs.edit().putString("last_tone", v).apply()
+
     // ---------- Modo moto ----------
     var motoAppPkg: String
         get() = prefs.getString("moto_app", "") ?: ""

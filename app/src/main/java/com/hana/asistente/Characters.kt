@@ -29,6 +29,8 @@ data class CharacterPack(
     val images: Map<String, String>,    // expresión -> ruta ("asset:..." o archivo)
     val greetings: List<String> = listOf("Dime..."),
     val animation: String? = null,      // zonas de cola/orejas (JSON "animacion" de personaje.json)
+    val layers: Map<String, String> = emptyMap(), // expresión -> recorte del personaje sin fondo (para mover solo el pelo)
+    val fill: String? = null,           // el fondo "detrás" del personaje
     val bubbleCrop: List<Float>? = null, // recorte para la burbuja flotante [x, y, ancho, alto] en píxeles originales
     val sourceWidth: Int = 0            // ancho original de las imágenes (para escalar el recorte)
 ) {
@@ -105,11 +107,20 @@ object Characters {
 
     private fun build(id: String, builtIn: Boolean, files: List<String>, pathOf: (String) -> String, json: JSONObject?): CharacterPack {
         val images = LinkedHashMap<String, String>()
-        val sorted = files.filter { isImage(it) }.sorted()
+        val layers = HashMap<String, String>()
+        val all = files.filter { isImage(it) }
+        fun isLayer(f: String) = f.substringBeforeLast('.').endsWith("_capa")
+        fun isFill(f: String) = f.substringBeforeLast('.').let { it == "relleno" || it == "fondo_relleno" }
+        val sorted = all.filter { !isLayer(it) && !isFill(it) }.sorted()
         for (f in sorted) {
             val key = classify(f) ?: continue
-            if (!images.containsKey(key)) images[key] = pathOf(f)
+            if (!images.containsKey(key)) {
+                images[key] = pathOf(f)
+                all.firstOrNull { isLayer(it) && it.substringBeforeLast('.') == f.substringBeforeLast('.') + "_capa" }
+                    ?.let { layers[key] = pathOf(it) }
+            }
         }
+        val fill = all.firstOrNull { isFill(it) }?.let(pathOf)
         if (!images.containsKey(Expr.BASE) && sorted.isNotEmpty()) images[Expr.BASE] = pathOf(sorted.first())
 
         val name = json?.optString("nombre")?.takeIf { it.isNotBlank() } ?: nameFromFiles(sorted)
@@ -126,6 +137,8 @@ object Characters {
             personality = json?.optString("personalidad").orEmpty(),
             pitch = (json?.optDouble("tono_voz", 1.3) ?: 1.3).toFloat(),
             images = images,
+            layers = if (fill != null) layers else emptyMap(),
+            fill = fill,
             animation = json?.optJSONObject("animacion")?.toString(),
             bubbleCrop = json?.optJSONObject("flotante")?.optJSONArray("recorte")?.let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } },
             sourceWidth = json?.optJSONObject("flotante")?.optInt("ancho", 0)?.takeIf { it > 0 }

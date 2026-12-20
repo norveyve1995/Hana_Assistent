@@ -103,7 +103,13 @@ fun HanaApp(a: MainActivity) {
 
 // ======================= Avatar =======================
 
-private class LoadedPack(val images: Map<String, android.graphics.Bitmap>, val background: Color, val mesh: AvatarMesh?)
+private class LoadedPack(
+    val images: Map<String, android.graphics.Bitmap>,
+    val background: Color,
+    val mesh: AvatarMesh?,
+    val layers: Map<String, android.graphics.Bitmap> = emptyMap(),
+    val fill: android.graphics.Bitmap? = null
+)
 
 @Composable
 fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
@@ -119,9 +125,12 @@ fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
                 if (key == Expr.BASE) bg = Color(bmp.getPixel(4, 4))
                 map[key] = bmp
             }
+            val layers = HashMap<String, android.graphics.Bitmap>()
+            for ((key, path) in pack.layers) Characters.loadBitmap(ctx, path)?.let { layers[key] = it }
+            val fill = pack.fill?.let { Characters.loadBitmap(ctx, it) }
             val first = map[Expr.BASE] ?: map.values.firstOrNull()
             val mesh = first?.let { runCatching { AvatarMesh(pack.animation, it.width, it.height) }.getOrNull() }
-            LoadedPack(map, bg, mesh)
+            LoadedPack(map, bg, mesh, layers, fill)
         }
     }
 
@@ -168,6 +177,8 @@ fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
             AnimatedAvatar(
                 bitmap = img,
                 mesh = loaded?.mesh,
+                layer = loaded?.layers?.get(key),
+                fill = loaded?.fill,
                 modifier = Modifier
                     .fillMaxSize()
                     .safeDrawingPadding()
@@ -505,6 +516,17 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         }
         Hint("Con DailyTube y apps parecidas, \"reproduce música\" reanuda lo último; pedir una canción específica abre su buscador (si la app no lo permite, solo la abre).")
 
+        // ---------- Tono de voz ----------
+        SectionTitle("Tono de tu voz")
+        var detectTone by remember { mutableStateOf(Store.detectTone) }
+        SwitchRow("Reconocer si hablo fuerte, suave o en susurro", detectTone) { detectTone = it; Store.detectTone = it }
+        val lastTone = remember(voiceVersion, tick) { Store.lastTone }
+        Hint(
+            (if (lastTone.isNotEmpty()) "La última vez te escuchó: $lastTone. " else "") +
+                "Si le susurras, te responde bajito; si le hablas fuerte, te pregunta si estás bien. Las primeras frases las usa para aprender tu voz normal. Con mucho viento o ruido en la moto puede confundirse."
+        )
+        TextButton(onClick = { Store.toneSamples = 0; Store.lastTone = ""; a.tick++ }) { Text("Volver a aprender mi voz normal", color = Gris) }
+
         // ---------- Ahorro de batería ----------
         SectionTitle("Ahorro de batería 🔋")
         var offListen by remember { mutableStateOf(Store.screenOffListen) }
@@ -656,7 +678,13 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
 
 /** Dibuja al personaje con la malla animada (cola, orejas, respiración). */
 @Composable
-fun AnimatedAvatar(bitmap: android.graphics.Bitmap, mesh: AvatarMesh?, modifier: Modifier) {
+fun AnimatedAvatar(
+    bitmap: android.graphics.Bitmap,
+    mesh: AvatarMesh?,
+    modifier: Modifier,
+    layer: android.graphics.Bitmap? = null,
+    fill: android.graphics.Bitmap? = null
+) {
     var time by remember { mutableFloatStateOf(0f) }
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(mesh, lifecycle) {
@@ -683,7 +711,18 @@ fun AnimatedAvatar(bitmap: android.graphics.Bitmap, mesh: AvatarMesh?, modifier:
             nc.save()
             nc.translate(ox, oy)
             nc.scale(scale, scale)
-            if (mesh != null && mesh.verts.isNotEmpty()) {
+            if (mesh != null && layer != null && fill != null) {
+                // Fondo quieto + relleno detrás del personaje + personaje (sin fondo) animado.
+                nc.drawBitmap(bitmap, 0f, 0f, paint)
+                nc.drawBitmap(fill, null, android.graphics.RectF(0f, 0f, bw, bh), paint)
+                nc.save()
+                nc.scale(bw / layer.width, bh / layer.height)
+                nc.drawBitmapMesh(layer, mesh.meshW, mesh.meshH, mesh.update(t).let { v ->
+                    // la malla está en coordenadas de la imagen principal: la pasamos al tamaño del recorte
+                    if (layer.width == bitmap.width) v else v.copyOf().also { c -> val k = layer.width / bw; for (i in c.indices) c[i] *= k }
+                }, 0, null, 0, paint)
+                nc.restore()
+            } else if (mesh != null && mesh.verts.isNotEmpty()) {
                 val v = mesh.update(t)
                 nc.drawBitmapMesh(bitmap, mesh.meshW, mesh.meshH, v, 0, null, 0, paint)
             } else {

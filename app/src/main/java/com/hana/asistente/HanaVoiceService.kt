@@ -946,6 +946,8 @@ class HanaVoiceService : Service() {
 
     private fun askerWorked(mode: String, text: String) {
         if (Store.recognizerMode != mode) Store.recognizerMode = mode
+        lastTone = if (Store.detectTone && mode != "vosk") VoiceTone.finish() else null
+        lastTone?.let { t -> Store.lastTone = t.label; HanaLive.post { voiceVersion++ } }
         stopAskers()
         handleQuestion(text)
     }
@@ -993,13 +995,17 @@ class HanaVoiceService : Service() {
         else -> "código $code"
     }
 
+    /** Tono con que habló la última frase (para que Nova responda acorde). */
+    private var lastTone: VoiceTone.Tone? = null
+
     private fun startAndroidRecognizer(mode: String): Boolean {
+        VoiceTone.start()
         val r = createAndroidRecognizer(mode) ?: return false
         recognizer = r
         r.setRecognitionListener(object : android.speech.RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBeginningOfSpeech() { VoiceTone.beginSpeech() }
+            override fun onRmsChanged(rmsdB: Float) { VoiceTone.rms(rmsdB) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onPartialResults(partialResults: Bundle?) {}
@@ -1132,10 +1138,15 @@ class HanaVoiceService : Service() {
         updateNotification("Pensando…")
         val history = Store.chat() + ChatMessage("user", text)
         Store.saveChat(history)
+        // A Gemini le contamos cómo lo dijo (sin guardarlo en el historial).
+        val tone = lastTone
+        val forModel = if (tone != null && tone.forModel.isNotEmpty())
+            history.dropLast(1) + ChatMessage("user", "$text\n[Nota del sistema, no la menciones literalmente: lo dijo ${tone.forModel}.]")
+        else history
         scope.launch {
             val reply = withContext(Dispatchers.IO) {
                 try {
-                    HanaBrain.reply(applicationContext, history, handsFree = true)
+                    HanaBrain.reply(applicationContext, forModel, handsFree = true)
                 } catch (e: Exception) {
                     "[triste] " + HanaBrain.friendlyError(e)
                 }
@@ -1143,7 +1154,10 @@ class HanaVoiceService : Service() {
             val (_, clean) = HanaBrain.parseEmotion(reply)
             Store.saveChat(Store.chat() + ChatMessage("hana", clean))
             followUp = Store.continuous && !isGoodbye(text)
-            speakThen(reply)
+            speakThen(reply) {
+                lastTone = null
+                if (followUp) { state = State.IDLE; askNow() } else backToWake()
+            }
         }
     }
 
@@ -1227,8 +1241,15 @@ class HanaVoiceService : Service() {
             }
         }
         t.setPitch(Store.pitchFor(p.id, p.pitch) * useOption.pitchMul)
-        t.setSpeechRate(Store.rateFor(p.id))
-        t.speak(Voices.prepare(useOption, HanaBrain.cleanForSpeech(text)), TextToSpeech.QUEUE_FLUSH, null, "svc")
+        // Si le susurraste, ella también responde más bajito y despacio.
+        val whisper = lastTone == VoiceTone.Tone.WHISPER && state != State.ENROLL
+        val soft = lastTone == VoiceTone.Tone.SOFT
+        t.setSpeechRate(Store.rateFor(p.id) * (if (whisper) 0.88f else if (soft) 0.95f else 1f))
+        val params = Bundle().apply {
+            if (whisper) putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.45f)
+            else if (soft) putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.75f)
+        }
+        t.speak(Voices.prepare(useOption, HanaBrain.cleanForSpeech(text)), TextToSpeech.QUEUE_FLUSH, params, "svc")
     }
 
     private val trackTimeout = Runnable { finishTrack() }

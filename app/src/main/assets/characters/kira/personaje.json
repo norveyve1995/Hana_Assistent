@@ -16,7 +16,7 @@
   "animacion": {
     "ancho": 864,
     "alto": 1152,
-    "respirar": true,
+    "respirar": false,
     "cabeza": {
       "pivote": [
         385,
@@ -54,10 +54,10 @@
   "flotante": {
     "ancho": 864,
     "recorte": [
-      282,
-      80,
-      360,
-      405
+      280,
+      50,
+      290,
+      290
     ]
   }
 }
