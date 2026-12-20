@@ -177,6 +177,12 @@ private class BubbleView(ctx: Context, pack: CharacterPack) : View(ctx) {
                 return
             }
             lastFrame = frameTimeNanos
+            // Cuando te escucha o habla, la burbuja "late" un poquito para que sepas que te oyó.
+            val active = HanaLive.mode == Mode.LISTENING || HanaLive.mode == Mode.SPEAKING || HanaLive.mode == Mode.THINKING
+            val target = if (active) 0.98f + 0.02f * kotlin.math.sin(frameTimeNanos / 160_000_000.0).toFloat() else 0.9f
+            pivotX = width / 2f; pivotY = height / 2f
+            scaleX += (target - scaleX) * 0.3f
+            scaleY = scaleX
             invalidate()
             // ~20 fps: suficiente para la animación y gasta menos batería
             Choreographer.getInstance().postFrameCallbackDelayed(this, 40)

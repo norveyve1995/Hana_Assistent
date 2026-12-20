@@ -143,6 +143,7 @@ class HanaVoiceService : Service() {
         }, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         audio.registerAudioDeviceCallback(deviceCallback, main)
         Thread { try { MusicControl.rememberLabels(this) } catch (e: Exception) { } }.start()
+        main.postDelayed(micCheck, 20_000)
         if (Build.VERSION.SDK_INT >= 31) {
             val l = AudioManager.OnModeChangedListener { am -> main.post { onAudioMode(am) } }
             audio.addOnModeChangedListener(ContextCompat.getMainExecutor(this), l)
@@ -213,6 +214,7 @@ class HanaVoiceService : Service() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(micCheck)
         try { unregisterReceiver(screenReceiver) } catch (e: Exception) { }
         try { audio.unregisterAudioDeviceCallback(deviceCallback) } catch (e: Exception) { }
         if (Build.VERSION.SDK_INT >= 31) {
@@ -467,6 +469,34 @@ class HanaVoiceService : Service() {
             shutdownAll()
             HanaLive.post { mode = Mode.OFF; info = ""; expression = Expr.BASE }
             stopSelf()
+        }
+    }
+
+    // ---------------- ¿Android le quitó el micrófono? ----------------
+    /**
+     * Si Nova se reinició mientras estaba en segundo plano, Android puede "silenciar" su micrófono:
+     * graba, pero solo silencio, y nunca oye su nombre. Lo revisamos cada rato y lo avisamos.
+     */
+    private var micSilenced = false
+    private val micCheck = object : Runnable {
+        override fun run() {
+            if (Build.VERSION.SDK_INT >= 29 && state == State.WAKE) {
+                val silenced = try {
+                    audio.activeRecordingConfigurations.any { it.isClientSilenced }
+                } catch (e: Exception) { false }
+                if (silenced != micSilenced) {
+                    micSilenced = silenced
+                    if (silenced) {
+                        Log.w(TAG, "Android silenció el micrófono de Nova")
+                        HanaLive.post { info = "Android pausó mi micrófono · ábreme o toca la notificación" }
+                        updateNotification("Toca aquí para que vuelva a escucharte")
+                        restartWake() // a veces basta con volver a abrirlo
+                    } else {
+                        HanaLive.post { if (info.startsWith("Android pausó")) info = "" }
+                    }
+                }
+            }
+            main.postDelayed(this, 15_000)
         }
     }
 
@@ -1239,6 +1269,9 @@ class HanaVoiceService : Service() {
             for (tag in listOf("es-CO", "es-419", "es-US", "es-MX", "es-ES", "es")) {
                 if (t.setLanguage(Locale.forLanguageTag(tag)) >= TextToSpeech.LANG_AVAILABLE) break
             }
+        }
+        if (useOption.translit == Translit.NONE && useOption.locale.startsWith("es")) {
+            NaturalVoices.pick(t, Store.ttsVoiceFor(p.id), useOption.locale)?.let { v -> try { t.voice = v } catch (e: Exception) { } }
         }
         t.setPitch(Store.pitchFor(p.id, p.pitch) * useOption.pitchMul)
         // Si le susurraste, ella también responde más bajito y despacio.

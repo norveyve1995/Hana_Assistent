@@ -397,6 +397,24 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
                 }
             }
         }
+        // Voces más naturales del motor de Google
+        LaunchedEffect(Unit) { a.loadNaturalVoices() }
+        val natural = a.naturalVoices
+        var chosenNatural by remember(activePack.id) { mutableStateOf(Store.ttsVoiceFor(activePack.id)) }
+        Text("Voz del celular más natural", fontSize = 13.sp, color = Gris, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        Hint("Se usa con las voces Latina y Española. Las de \"muy alta calidad\" suenan bastante menos robóticas.")
+        Row(Modifier.fillMaxWidth().clickable { chosenNatural = ""; Store.setTtsVoiceFor(activePack.id, "") }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = chosenNatural.isEmpty(), onClick = { chosenNatural = ""; Store.setTtsVoiceFor(activePack.id, "") })
+            Text("Automática (la mejor disponible)", modifier = Modifier.weight(1f), color = Tinta, fontSize = 14.sp)
+        }
+        natural.take(12).forEachIndexed { i, v ->
+            Row(Modifier.fillMaxWidth().clickable { chosenNatural = v.name; Store.setTtsVoiceFor(activePack.id, v.name) }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = chosenNatural == v.name, onClick = { chosenNatural = v.name; Store.setTtsVoiceFor(activePack.id, v.name) })
+                Text(NaturalVoices.label(v, i + 1), modifier = Modifier.weight(1f), color = Tinta, fontSize = 13.sp)
+                TextButton(onClick = { chosenNatural = v.name; a.previewNaturalVoice(activePack.id, v.name) }) { Text("Escuchar") }
+            }
+        }
+        if (natural.isEmpty()) Hint("No encontré voces en español instaladas. Toca \"Instalar voces del celular\" y descarga Español (Estados Unidos) en alta calidad.")
         Text("Tono: %.2f".format(pitch), color = Tinta, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
         Slider(value = pitch, onValueChange = { pitch = it }, onValueChangeFinished = { Store.setPitchFor(activePack.id, pitch) }, valueRange = 0.6f..2.0f)
         Text("Velocidad: %.2f".format(rate), color = Tinta, fontSize = 14.sp)

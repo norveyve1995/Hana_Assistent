@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        try { listTts?.shutdown() } catch (e: Exception) { }
         if (HanaLive.onHide != null) HanaLive.onHide = null
         super.onDestroy()
     }
@@ -252,6 +253,28 @@ class MainActivity : ComponentActivity() {
 
     fun enrollVoice() {
         withMic { HanaVoiceService.start(this, HanaVoiceService.ACTION_ENROLL) }
+    }
+
+    /** Motor de voz solo para listar las voces disponibles en Ajustes. */
+    private var listTts: android.speech.tts.TextToSpeech? = null
+    var naturalVoices by mutableStateOf<List<android.speech.tts.Voice>>(emptyList())
+
+    fun loadNaturalVoices() {
+        if (listTts != null) return
+        listTts = android.speech.tts.TextToSpeech(this) { st ->
+            if (st == android.speech.tts.TextToSpeech.SUCCESS) {
+                val list = listTts?.let { NaturalVoices.spanish(it) }.orEmpty()
+                runOnUiThread { naturalVoices = list }
+            }
+        }
+    }
+
+    fun previewNaturalVoice(characterId: String, voiceName: String) {
+        Store.setTtsVoiceFor(characterId, voiceName)
+        // Si eligió una voz del celular, la opción debe ser una voz del celular sin acento
+        val cur = Voices.byId(Store.voiceFor(characterId))
+        if (cur.isGemini || cur.translit != Translit.NONE || !cur.locale.startsWith("es")) Store.setVoiceFor(characterId, "latina")
+        previewVoice(Store.voiceFor(characterId))
     }
 
     fun previewVoice(voiceId: String) {

@@ -156,8 +156,13 @@ object Store {
     fun voiceFor(characterId: String): String = prefs.getString("voice_$characterId", "latina") ?: "latina"
     fun setVoiceFor(characterId: String, voiceId: String) = prefs.edit().putString("voice_$characterId", voiceId).apply()
 
-    fun pitchFor(characterId: String, default: Float): Float = prefs.getFloat("pitch_$characterId", default)
-    fun setPitchFor(characterId: String, v: Float) = prefs.edit().putFloat("pitch_$characterId", v).apply()
+    // "pitch2_": se reinició el tono por defecto (antes era muy agudo y sonaba robótico)
+    fun pitchFor(characterId: String, default: Float): Float = prefs.getFloat("pitch2_$characterId", default)
+    fun setPitchFor(characterId: String, v: Float) = prefs.edit().putFloat("pitch2_$characterId", v).apply()
+
+    /** Voz exacta del motor de Google para cada personaje ("" = la de mejor calidad automáticamente). */
+    fun ttsVoiceFor(characterId: String): String = prefs.getString("ttsvoice_$characterId", "") ?: ""
+    fun setTtsVoiceFor(characterId: String, v: String) = prefs.edit().putString("ttsvoice_$characterId", v).apply()
 
     fun rateFor(characterId: String): Float = prefs.getFloat("rate_$characterId", 1.05f)
     fun setRateFor(characterId: String, v: Float) = prefs.edit().putFloat("rate_$characterId", v).apply()
