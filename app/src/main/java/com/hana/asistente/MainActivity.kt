@@ -75,7 +75,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         Store.init(this)
+        CrashLog.notifyIfCrashed(this)
         Notifier.createChannel(this)
         enableEdgeToEdge()
         applyLockScreenMode()
@@ -171,6 +173,12 @@ class MainActivity : ComponentActivity() {
         }
         if (HanaVoiceService.running || (enabled && Store.wakeWord)) restartListening()
         tick++
+    }
+
+    fun copyLastError() {
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Error de Nova", CrashLog.last(this)))
+        Toast.makeText(this, "Error copiado: pégamelo en el chat", Toast.LENGTH_LONG).show()
     }
 
     fun canTurnScreenOff(): Boolean = ScreenOff.canWrite(this)

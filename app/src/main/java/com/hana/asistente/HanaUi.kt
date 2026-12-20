@@ -120,7 +120,7 @@ fun AvatarScreen(a: MainActivity, onSettings: () -> Unit) {
                 map[key] = bmp
             }
             val first = map[Expr.BASE] ?: map.values.firstOrNull()
-            val mesh = first?.let { AvatarMesh(pack.animation, it.width, it.height) }
+            val mesh = first?.let { runCatching { AvatarMesh(pack.animation, it.width, it.height) }.getOrNull() }
             LoadedPack(map, bg, mesh)
         }
     }
@@ -640,6 +640,15 @@ fun SettingsScreen(a: MainActivity, openAgenda: () -> Unit, openNotes: () -> Uni
         Hint("En Xiaomi: en los ajustes de la app activa \"Inicio automático\" y pon Ahorro de batería en \"Sin restricciones\".")
         OutlinedButton(onClick = { a.openAppSettings() }) { Text("Abrir ajustes de la app") }
         TextButton(onClick = { a.clearHistory() }) { Text("Borrar historial de conversación", color = Gris) }
+        val lastErr = remember(tick) { CrashLog.last(ctx) }
+        if (lastErr.isNotEmpty()) {
+            SectionTitle("Último error")
+            Text(lastErr.lines().take(4).joinToString("\n"), color = Gris, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { a.copyLastError() }) { Text("Copiar error") }
+                TextButton(onClick = { CrashLog.clear(ctx); a.tick++ }) { Text("Borrar", color = Gris) }
+            }
+        }
         Spacer(Modifier.height(32.dp))
     }
 }

@@ -146,7 +146,7 @@ private class BubbleView(ctx: Context, pack: CharacterPack) : View(ctx) {
         val base = images[Expr.BASE] ?: images.values.firstOrNull()
         if (base != null) {
             bg = base.getPixel(4, 4)
-            mesh = AvatarMesh(pack.animation, base.width, base.height)
+            mesh = runCatching { AvatarMesh(pack.animation, base.width, base.height) }.getOrNull()
             val bw = base.width.toFloat(); val bh = base.height.toFloat()
             val c = pack.bubbleCrop
             crop = if (c != null && c.size == 4 && pack.sourceWidth > 0) {

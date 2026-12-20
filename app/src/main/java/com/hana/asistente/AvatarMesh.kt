@@ -24,6 +24,9 @@ class AvatarMesh(animJson: String?, private val bw: Int, private val bh: Int) {
     private val baseX = FloatArray(n)
     private val baseY = FloatArray(n)
     val verts = FloatArray(n * 2)
+    // Deben declararse ANTES del bloque init (que llama a update): Kotlin inicializa en orden.
+    private val dx = FloatArray(n)
+    private val dy = FloatArray(n)
 
     private val breathe: Boolean
 
@@ -137,9 +140,6 @@ class AvatarMesh(animJson: String?, private val bw: Int, private val bh: Int) {
         val p = (t + offset) % every
         return if (p < 0.28f) sin(PI.toFloat() * p / 0.28f) else 0f
     }
-
-    private val dx = FloatArray(n)
-    private val dy = FloatArray(n)
 
     private fun rotate(z: Zone, ang: Float) {
         val c = cos(ang); val s = sin(ang)

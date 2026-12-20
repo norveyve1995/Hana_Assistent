@@ -41,7 +41,7 @@ jobs:
           echo "vosk-model-spk-0.4" > app/src/main/assets/model-spk/uuid
 
       - name: Compilar
-        run: gradle assembleDebug --stacktrace
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Renombrar APK
         run: cp app/build/outputs/apk/debug/app-debug.apk Nova-v1.0.${{ github.run_number }}.apk

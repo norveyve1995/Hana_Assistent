@@ -134,6 +134,7 @@ class HanaVoiceService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         Store.init(this)
         ScreenOff.restore(this) // por si algo quedó pendiente
         audio = getSystemService(AudioManager::class.java)
